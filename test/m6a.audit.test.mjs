@@ -101,11 +101,14 @@ test('audit.auth: security-sensitive HTTP surfaces fail closed when secrets are 
 });
 
 test('audit.payment-config: pinned production USDC values are present and exact', () => {
+  // Wave 1: money constants live in src/core/money.js; payment.js imports them.
   const pay = CODE[path.join(SRC, 'orders/payment.js')];
-  assert.match(pay, /0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F/);
-  assert.match(pay, /0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913/);
-  assert.match(pay, /USDC_DECIMALS\s*=\s*6/);
-  assert.match(pay, /eip155:8453/);
+  const money = CODE[path.join(SRC, 'core/money.js')];
+  assert.match(pay, /from '..\/core\/money\.js'/);
+  assert.match(money, /0x59Ea688b36464133E71873d8BeE8Fcb3BC369383/);
+  assert.match(money, /0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913/);
+  assert.match(money, /USDC_DECIMALS\s*=\s*6/);
+  assert.match(money, /eip155:8453/);
 });
 
 test('audit.price: expected_amount never read from client form input', () => {

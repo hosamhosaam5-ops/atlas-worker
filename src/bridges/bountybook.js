@@ -5,7 +5,9 @@ import { verifyMessage } from 'ethers';
 // Provider Adapter (BOUNTYBOOK_PROVIDER=MOCK default, zero real API calls) → same JSON response
 // shape: {auth, wallet_match, stop, message}. Session token is never logged or returned.
 
-export const EXPECTED_WALLET = '0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F';
+import { FOUNDER_SIGNING_WALLET } from '../core/money.js';
+
+export const EXPECTED_WALLET = FOUNDER_SIGNING_WALLET;
 
 // Ported verbatim from backup "Serve Form" node.
 const FORM_HTML = (nonce) => '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ATLAS BountyBook</title></head><body><div><h1>ATLAS — BountyBook Session Unlock</h1><p>Sign this exact fresh nonce with MetaMask using personal_sign. The nonce expires in 5 minutes and is single-use.</p><form method="POST" action="/bridge/bountybook"><label>Fresh nonce</label><input name="nonce" type="text" value="' + String(nonce).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '" readonly required><label>EIP-191 signature</label><input name="signature" type="password" autocomplete="off" required><button type="submit">VERIFY</button></form></div></body></html>';

@@ -134,7 +134,7 @@ async function addQuote(db, email, amount) {
 // ================= 3. Base Payment Adapter =================
 (async function () {
   T('payment.config pinned USDC contract', USDC_CONTRACT === '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913');
-  T('payment.config pinned wallet', WALLET === '0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F');
+  T('payment.config pinned wallet', WALLET === '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383');
   T('payment.config pinned decimals=6 network=eip155:8453', USDC_DECIMALS === 6 && BASE_NETWORK === 'eip155:8453');
   const meta = { wallet: WALLET, usdc_contract: USDC_CONTRACT, expected_amount: 1 };
   const env = (s) => ({ PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: s });
@@ -348,10 +348,10 @@ async function addQuote(db, email, amount) {
   await addQuote(db, 'e2e@example.com', 1);
   const env = {
     DB: db, PROCESS_SYNC: '1', AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'default',
-    TELEGRAM_PROVIDER: 'MOCK', EMAIL_PROVIDER: 'MOCK', PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', FILE_STORAGE: 'LOCAL', BRAVE: 'MOCK',
+    TELEGRAM_PROVIDER: 'MOCK', EMAIL_PROVIDER: 'MOCK', PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', FILE_STORAGE: 'LOCAL', BRAVE: 'MOCK', FOUNDER_CHAT_ID: '42',
   };
   // CEO path: telegram update -> pipeline -> reply delivered via unified outbox
-  const update = { update_id: 500001, message: { message_id: 1, chat: { id: 42 }, text: 'مرحبا أطلس' } };
+  const update = { update_id: 500001, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: 'مرحبا أطلس' } };
   const res = await processUpdate(env, update, 1, {});
   T('e2e.telegram CEO pipeline PROCESSED', res.outcome === 'PROCESSED', JSON.stringify(res).slice(0, 200));
   const dlv = (res.deliveries || [])[0];
@@ -405,8 +405,8 @@ async function addQuote(db, email, amount) {
   }
   // AI failure through pipeline: no state corruption, honest failure
   const db2 = await freshDb('/tmp/atlas-m5-ai.sqlite');
-  const envAI = { DB: db2, AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'fail', TELEGRAM_PROVIDER: 'MOCK' };
-  const res = await processUpdate(envAI, { update_id: 600001, message: { message_id: 1, chat: { id: 42 }, text: 'اختبار فشل' } }, 1, {});
+  const envAI = { DB: db2, AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'fail', TELEGRAM_PROVIDER: 'MOCK', FOUNDER_CHAT_ID: '42' };
+  const res = await processUpdate(envAI, { update_id: 600001, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: 'اختبار فشل' } }, 1, {});
   T('fault.AI failure -> AI_FAILED outcome (no fake success)', res.outcome === 'AI_FAILED');
   const reqRow = await db2.prepare("SELECT * FROM execution_state WHERE record_kind='request_result'").bind().first();
   T('fault.AI failure request row status AI_FAILED (not REPLY_SENT)', reqRow && reqRow.status === 'AI_FAILED');

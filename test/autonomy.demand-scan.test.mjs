@@ -87,7 +87,7 @@ test('scan turns a valid public marketplace listing into one NEW signal and dedu
   const fetcher=async()=>{calls++;return {ok:true,status:200,contentType:'application/json',text:JSON.stringify({listings:[
     {id:'job-42',createdAt:'2026-10-27T00:00:00Z',title:'CSV data quality review',description:'Need a specialist to validate columns, normalize values, and return a cleaned CSV.',url:'https://market.example/jobs/42'}
   ]})};};
-  const options={fetcher,sources:[{source:'fixture_marketplace',provider:'Fixture Marketplace',url:'https://market.example/api/listings'}]};
+  const options={fetcher,now:Date.parse('2026-10-29T00:00:00Z'),sources:[{source:'fixture_marketplace',provider:'Fixture Marketplace',url:'https://market.example/api/listings'}]};
   const first=await scanAgentDemand(db,options);
   assert.equal(first.ok,true);
   assert.equal(first.signals.length,1);
@@ -178,7 +178,7 @@ test('OpenTask public agent tasks become signals while upfront-funding tasks are
     ],
     nextCursor:null
   })};};
-  const options={fetcher,sources:[{
+  const options={fetcher,now:Date.parse('2026-10-29T00:00:00Z'),sources:[{
     source:'opentask_public_tasks',
     provider:'OpenTask Public Tasks',
     url:'https://opentask.ai/api/tasks?sort=new&limit=50'
@@ -396,8 +396,9 @@ test('scan records zero-result and duplicate-only runs',async()=>{
   const fetcher=async()=>({ok:true,status:200,text:JSON.stringify({listings:[
     {id:'duplicate-1',createdAt:'2026-10-28T00:00:00Z',title:'CSV data quality review',description:'Need a CSV dataset validated, normalized, and returned as a clean spreadsheet.',url:'https://market.example/jobs/duplicate-1'}
   ]})});
-  await scanAgentDemand(duplicateDb,{sources:[source],fetcher});
-  await scanAgentDemand(duplicateDb,{sources:[source],fetcher});
+  const dupNow=Date.parse('2026-10-29T00:00:00Z');
+  await scanAgentDemand(duplicateDb,{sources:[source],fetcher,now:dupNow});
+  await scanAgentDemand(duplicateDb,{sources:[source],fetcher,now:dupNow});
   assert.equal(duplicateDb.runs.length,2);
   assert.equal(duplicateDb.runs[1].raw_count,1);
   assert.equal(duplicateDb.runs[1].accepted_count,0);

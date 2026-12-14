@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+dist/
+.wrangler/
+.wrangler-*/
+.dev.vars
+.dev.vars.*
+
+# Local databases and test artifacts
+*.sqlite
+*.sqlite-journal
+*.db
+x402-seed.sql
+
+# Secrets and environment — never commit real values
+.env
+.env.*
+!.env.example
+
+# Logs and OS/editor noise
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+# Local test diagnostics
+artifacts/

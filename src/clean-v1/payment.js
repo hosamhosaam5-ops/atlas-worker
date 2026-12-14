@@ -1,10 +1,12 @@
+import { ATLAS_PAY_TO_WALLET, BASE_USDC_CONTRACT, BASE_NETWORK } from '../core/money.js';
+
 const PAYMENT_CONFIG = Object.freeze({
   x402Version: 2,
   scheme: 'exact',
-  network: 'eip155:8453',
+  network: BASE_NETWORK,
   amount: '10000',
-  asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-  payTo: '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383',
+  asset: BASE_USDC_CONTRACT,
+  payTo: ATLAS_PAY_TO_WALLET,
   maxTimeoutSeconds: 300,
   extra: Object.freeze({
     assetTransferMethod: 'eip3009',

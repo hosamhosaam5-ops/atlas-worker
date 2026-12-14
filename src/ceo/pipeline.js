@@ -18,6 +18,7 @@ import { createOutbox, getTelegramProvider } from '../core/outbox.js';
 import { checkBudget } from '../autonomy/registry.js';
 import { formatResearchReply } from './research-reply.js';
 import { extractExplicitWebResearchQuery } from './research-reply.js';
+import { telegramFounderGate } from '../core/founder-gate.js';
 
 function hashStr(s) { let h = 0; s = String(s); for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; } return Math.abs(h).toString(36); }
 
@@ -130,6 +131,16 @@ export async function processUpdate(env, update, eventPk, timings) {
   const chatId = String(msg.chat && msg.chat.id || '');
   const founderId = String(msg.from && msg.from.id || '');
   const approvalSource = String(update.__source || 'telegram');
+  // Founder-only bot: even a replayed/logged Telegram event from a
+  // non-founder sender must never reach CEO processing. The ChatGPT bridge
+  // (__source 'bridge') is secret-authenticated and already founder-scoped.
+  if (approvalSource === 'telegram') {
+    const gate = telegramFounderGate(env, update);
+    if (!gate.allowed) {
+      await markEvent(env, eventPk, 'REJECTED_NON_FOUNDER', gate.reason);
+      return { outcome: 'REJECTED_NON_FOUNDER', reason: gate.reason };
+    }
+  }
   const messageId = msg.message_id;
   const currentDatetime = currentDatetimeRiyadh();
 
