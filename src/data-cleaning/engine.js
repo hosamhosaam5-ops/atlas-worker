@@ -1,4 +1,5 @@
 // ATLAS deterministic data-cleaning core. Pure module: no I/O, logging, storage, network, or dependencies.
+import { neutralizeCsvFormula } from '../core/csv-safety.js';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_DATA_ROWS = 10_000;
 export const OPERATION_ALLOWLIST = Object.freeze([
@@ -542,7 +543,7 @@ export function applyOperation(rows, operation, headerNames = []) {
 function csvCell(value, delimiter) {
   if (value === null || value === undefined) return '';
   let text;
-  if (typeof value === 'string') text = value;
+  if (typeof value === 'string') text = neutralizeCsvFormula(value);
   else if (typeof value === 'number' || typeof value === 'boolean') text = String(value);
   else text = JSON.stringify(value);
   if (text.includes('"') || text.includes('\n') || text.includes('\r') || text.includes(delimiter)) {

@@ -13,6 +13,7 @@ import { getFileStorage } from './storage.js';
 import { getEmailProvider } from './email.js';
 import { createOutbox } from '../core/outbox.js';
 import { recordReputation } from '../autonomy/registry.js';
+import { neutralizeCsvFormula } from '../core/csv-safety.js';
 import { emitAgentEvent } from '../autonomy/p1.js';
 
 const MAX_DATA_ROWS = 5000;
@@ -188,7 +189,7 @@ export function buildCleanCSV(cleanRows) {
   const headers = Object.keys(cleanRows[0]);
   const esc = v => {
     if (v === null || v === undefined) return '';
-    const s = String(v);
+    const s = typeof v === 'string' ? neutralizeCsvFormula(v) : String(v);
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
   const lines = [headers.map(esc).join(',')];

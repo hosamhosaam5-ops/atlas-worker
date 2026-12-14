@@ -5,11 +5,12 @@
 import { ensureCommercialSchema, upsertProduct, createQuote } from './control.js';
 import { processOrder, deliverOrder } from '../orders/intake.js';
 import { ensureOrderSchema } from '../orders/schema.js';
+import { ATLAS_PAY_TO_WALLET } from '../core/money.js';
 
 const csvBytes = new TextEncoder().encode('name,value\n alpha , 10 \n alpha ,10\n beta,20\n,,\n');
 
 function envForTest(env, paymentScenario='valid', emailScenario='success', amount=75) {
-  return { ...env, ATLAS_WALLET_ADDRESS: env.ATLAS_WALLET_ADDRESS || '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383', PAYMENT_PROVIDER:'MOCK', SETTLEMENT_MODE:'MOCK', CHAIN_ID:'', PAYMENT_MOCK_SCENARIO:paymentScenario, PAYMENT_MOCK_AMOUNT_USDC:String(amount), EMAIL_PROVIDER:'MOCK', EMAIL_MOCK_SCENARIO:emailScenario };
+  return { ...env, ATLAS_WALLET_ADDRESS: env.ATLAS_WALLET_ADDRESS || ATLAS_PAY_TO_WALLET, PAYMENT_PROVIDER:'MOCK', SETTLEMENT_MODE:'MOCK', CHAIN_ID:'', PAYMENT_MOCK_SCENARIO:paymentScenario, PAYMENT_MOCK_AMOUNT_USDC:String(amount), EMAIL_PROVIDER:'MOCK', EMAIL_MOCK_SCENARIO:emailScenario };
 }
 
 function tx(seed) {

@@ -3,7 +3,9 @@
 // the same HTML signing page (personal_sign only, expected wallet enforced client-side).
 // DATAPOINT_PROVIDER=MOCK by default — zero real API calls.
 
-export const EXPECTED_WALLET = '0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F';
+import { FOUNDER_SIGNING_WALLET } from '../core/money.js';
+
+export const EXPECTED_WALLET = FOUNDER_SIGNING_WALLET;
 
 // The HTML template is ported verbatim from the backup "Build Signing Page" node
 // (base64-decoded). __MSG_JS__ is replaced with the JSON-quoted SIWE message.
@@ -20,7 +22,7 @@ textarea{width:100%;height:120px;background:#1a1d24;color:#8f8;border:1px solid 
 </style></head><body>
 <h3>ATLAS — datapoint.market SIWE Signing Bridge</h3>
 <p class="muted">Signs ONLY this message via personal_sign (EIP-191). No transaction, no contract, no gas, no key access. Open this page inside the MetaMask app's built-in browser.</p>
-<p class="muted">Expected wallet: <b>0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F</b></p>
+<p class="muted">Expected wallet: <b>${FOUNDER_SIGNING_WALLET}</b></p>
 <pre id="m"></pre>
 <button id="b">Connect &amp; Sign (personal_sign only)</button>
 <p id="s" class="muted"></p>
@@ -28,7 +30,7 @@ textarea{width:100%;height:120px;background:#1a1d24;color:#8f8;border:1px solid 
 <script>
 const MSG = __MSG_JS__;
 document.getElementById('m').textContent = MSG;
-const EXPECTED = '0xac2af2dd2343f4eaab2de64c89129b7b9283666f';
+const EXPECTED = '${FOUNDER_SIGNING_WALLET.toLowerCase()}';
 const st = document.getElementById('s');
 document.getElementById('b').onclick = async () => {
   try {

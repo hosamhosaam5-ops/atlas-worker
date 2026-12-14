@@ -33,6 +33,10 @@ import { getTelegramProvider } from './core/outbox.js';
 import { sendCriticalOpsAlert } from './core/critical-alerts.js';
 import { handleTelegramSmokeTest } from './core/telegram-smoke-test.js';
 // @ts-ignore
+import { BASE_USDC_CONTRACT } from './core/money.js';
+// @ts-ignore
+import { telegramFounderGate } from './core/founder-gate.js';
+// @ts-ignore
 import { sendDnsExitSmtp } from './orders/dnsexit-smtp.js';
 // Autonomy foundation: capability registry, bounded execution, trust boundary, reputation.
 // @ts-ignore
@@ -430,7 +434,7 @@ export default {
         });
         return json({ ok: false, error: "X402_PRODUCT_NOT_READY" }, 503);
       }
-      const req = x402Requirements(origin, { wallet, asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" });
+      const req = x402Requirements(origin, { wallet, asset: BASE_USDC_CONTRACT });
       const paymentRequirements = req.accepts[0];
       const paymentRequiredHeader = btoa(JSON.stringify(req));
       if (request.method === "GET") return new Response(JSON.stringify(req), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
@@ -477,7 +481,8 @@ export default {
       try { paymentPayload = JSON.parse(atob(signatureHeader)); } catch { return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_SIGNATURE" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } }); }
       if (paymentPayload?.x402Version !== 2 || !paymentPayload?.accepted || !paymentPayload?.payload) return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_PAYLOAD" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
       const accepted = paymentPayload.accepted;
-      const requirementsMatch = String(accepted.network || "") === String(paymentRequirements.network)
+      const requirementsMatch = String(accepted.scheme || "") === String(paymentRequirements.scheme)
+        && String(accepted.network || "") === String(paymentRequirements.network)
         && String(accepted.asset || "").toLowerCase() === String(paymentRequirements.asset).toLowerCase()
         && String(accepted.payTo || "").toLowerCase() === String(paymentRequirements.payTo).toLowerCase()
         && String(accepted.amount || "") === String(paymentRequirements.amount);
@@ -744,6 +749,17 @@ export default {
 
       if (!hasMessage) {
         return json({ ok: true, status: 'IGNORED', update_id: updateId, latency_ms: Date.now() - t0 });
+      }
+
+      // Founder-only bot (founder decision 2026-12-14): reject any
+      // non-founder sender before logging or CEO processing. Fail closed
+      // when FOUNDER_CHAT_ID is not configured, like the webhook secret.
+      const founderGate = telegramFounderGate(env, update);
+      if (!founderGate.allowed) {
+        if (founderGate.reason === 'FOUNDER_CHAT_ID_NOT_CONFIGURED') {
+          return json({ ok: false, error: 'TELEGRAM_FOUNDER_NOT_CONFIGURED' }, 503);
+        }
+        return json({ ok: true, status: 'IGNORED_NON_FOUNDER', update_id: updateId, latency_ms: Date.now() - t0 });
       }
 
       try {

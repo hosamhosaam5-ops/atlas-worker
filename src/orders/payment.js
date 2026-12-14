@@ -6,12 +6,14 @@
 // IMPORTANT: fixtures here are SYNTHETIC receipts. They prove the gate logic only.
 // They are NOT evidence of any real Base transaction.
 
-// M5: production USDC payment config PINNED here (Base Mainnet). These values are the
-// same ones audited on the n8n side; changing them requires a founder decision.
-export const WALLET = '0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F'; // legacy test fallback only; production must use env.ATLAS_WALLET_ADDRESS
-export const USDC_CONTRACT = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'; // approved contract
-export const USDC_DECIMALS = 6;
-export const BASE_NETWORK = 'eip155:8453'; // Base Mainnet (CAIP-2)
+// Money constants live in src/core/money.js (single source of truth).
+// WALLET is the current production recipient, used only as a test fallback;
+// production must use env.ATLAS_WALLET_ADDRESS. The legacy wallet that used
+// to be pinned here is no longer a payment recipient anywhere.
+import { ATLAS_PAY_TO_WALLET, BASE_USDC_CONTRACT, USDC_DECIMALS, BASE_NETWORK, usdcToBaseUnits, baseUnitsToUsdc } from '../core/money.js';
+export const WALLET = ATLAS_PAY_TO_WALLET;
+export const USDC_CONTRACT = BASE_USDC_CONTRACT;
+export { USDC_DECIMALS, BASE_NETWORK };
 export const BASE_RPC_URL_DEFAULT = 'https://mainnet.base.org';
 const TRANSFER_TOPIC0 = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 
@@ -99,6 +101,7 @@ export function evaluatePayment(receiptResponse, meta) {
   const resp = receiptResponse;
   let status = 'NOT_FOUND';
   let amountPaid = 0;
+  let amountPaidBaseUnits = 0n;
   let detail = '';
   const receipt = resp && resp.result ? resp.result : null;
   if (!receipt) {
@@ -114,12 +117,16 @@ export function evaluatePayment(receiptResponse, meta) {
       if (log.address && log.address.toLowerCase() === meta.usdc_contract.toLowerCase()
           && log.topics && log.topics[0] === topic0
           && log.topics[2] && log.topics[2].toLowerCase() === '0x' + wt) {
-        amountPaid += parseInt(log.data, 16) / 1e6;
+        // Exact integer base units; floats never decide a payment gate.
+        try { amountPaidBaseUnits += BigInt(log.data); } catch { /* malformed log data contributes nothing */ }
       }
     }
-    if (amountPaid >= meta.expected_amount && amountPaid > 0) {
+    amountPaid = Number(amountPaidBaseUnits) / 10 ** USDC_DECIMALS;
+    let expectedBaseUnits = null;
+    try { expectedBaseUnits = usdcToBaseUnits(meta.expected_amount); } catch { expectedBaseUnits = null; }
+    if (expectedBaseUnits !== null && amountPaidBaseUnits >= expectedBaseUnits && amountPaidBaseUnits > 0n) {
       status = 'PAID';
-    } else if (amountPaid > 0) {
+    } else if (amountPaidBaseUnits > 0n) {
       status = 'AMOUNT_MISMATCH';
     } else {
       // M5 taxonomy refinement: distinguish the two root causes the n8n verdict merged.
@@ -140,7 +147,7 @@ export function evaluatePayment(receiptResponse, meta) {
       else if (sawWalletTransfer && !sawContractTransfer) status = 'WRONG_CONTRACT';
       else status = 'NOT_USDC_TO_WALLET';
     }
-    detail = 'paid_usdc=' + amountPaid;
+    detail = 'paid_usdc=' + baseUnitsToUsdc(amountPaidBaseUnits);
   }
   return { ...meta, payment_status: status, amount_paid: amountPaid, payment_detail: detail };
 }

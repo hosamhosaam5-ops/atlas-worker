@@ -1,7 +1,8 @@
-# ATLAS Worker — CONFIG AUDIT (M6A item 3)
+# ATLAS Worker — CONFIG
 
-Single source of truth for every environment variable the Worker references.
-No secret value is stored here or anywhere in source — names only.
+Environment variables the Worker references. No secret value is stored here
+or anywhere in source — names only. For what is live/paused/mock today, see
+[STATUS.md](STATUS.md); production values below mirror `wrangler.toml`.
 
 ## REQUIRED at deploy (must be set or the feature is OFF)
 
@@ -11,17 +12,17 @@ No secret value is stored here or anywhere in source — names only.
 | `TELEGRAM_BOT_TOKEN` | secret | core/outbox.js (LIVE telegram) | real Telegram delivery; MOCK never sends |
 | `TELEGRAM_WEBHOOK_SECRET` | secret | index.ts webhook guard | webhook is disabled (503) until configured; wrong key is rejected (403) |
 | `CHATGPT_BRIDGE_SECRET` | secret | bridges/chatgpt.js | bridge is disabled (503) until configured; wrong/missing key is rejected |
-| `FOUNDER_CHAT_ID` | var | crons/*.js | telegram alert destination (falls back to legacy id) |
+| `FOUNDER_CHAT_ID` | var | index.ts, ceo/pipeline.js, crons/*.js, core/critical-alerts.js | founder identity: Telegram bot is founder-only and fails closed without it; also the alert destination |
 
-## MOCK DEFAULT (ship as MOCK; LIVE needs a founder decision + secret)
+## PROVIDER MODES (production values in wrangler.toml; anything else needs a founder decision)
 
 | Variable | Default | LIVE value | Secret needed |
 |---|---|---|---|
-| `AI_PROVIDER` | `MOCK` | `OPENROUTER` | `OPENROUTER_API_KEY` |
-| `BRAVE` | `MOCK` | `LIVE` | `BRAVE_API_KEY` |
-| `TELEGRAM_PROVIDER` | `MOCK` | `LIVE` | `TELEGRAM_BOT_TOKEN` |
+| `AI_PROVIDER` | `ROUTER` in production (Workers AI first, OpenRouter fallback); `MOCK` in tests | `OPENROUTER` | `OPENROUTER_API_KEY` |
+| `BRAVE` | `TAVILY` in production — legacy variable name: `TAVILY` selects Tavily search, `LIVE` selects Brave, `MOCK` in tests | `LIVE` | `TAVILY_API_KEY` for Tavily, `BRAVE_API_KEY` for Brave |
+| `TELEGRAM_PROVIDER` | `LIVE` in production (founder channel only); `MOCK` in tests | `LIVE` | `TELEGRAM_BOT_TOKEN` |
 | `EMAIL_PROVIDER` | `MOCK` | `RESEND` | `RESEND_API_KEY`, `EMAIL_FROM` |
-| `PAYMENT_PROVIDER` | `MOCK` | `BASE_RPC` | none (public RPC) |
+| `PAYMENT_PROVIDER` | `BASE_RPC` in production config, but payment proof stays MOCK-only until the founder decides otherwise (see STATUS.md) | `BASE_RPC` | none (public RPC) |
 | `FILE_STORAGE` | `LOCAL` | `R2` | R2 bucket binding |
 | `DATAPOINT_PROVIDER` | `MOCK` | `LIVE` | none (public endpoint) |
 | `BOUNTYBOOK_PROVIDER` | `MOCK` | `LIVE` | none (session token at runtime) |
@@ -46,8 +47,8 @@ No secret value is stored here or anywhere in source — names only.
 
 ## PINNED IN CODE (not env — changing requires a founder decision)
 
-- Recipient wallet `0xAC2Af2Dd2343F4EAab2de64C89129b7B9283666F`
-- USDC contract `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` (Base Mainnet, 6 decimals)
+- Recipient wallet: `ATLAS_WALLET_ADDRESS` in wrangler.toml, mirrored as `ATLAS_PAY_TO_WALLET` in `src/core/money.js` (the single money-constants module). The legacy wallet formerly listed here is no longer a payment recipient.
+- USDC contract `BASE_USDC_CONTRACT` in `src/core/money.js` (Base Mainnet, 6 decimals)
 - Network `eip155:8453`
-- AI model default `nex-agi/nex-n2.5-pro:free` (pipeline.js)
-- Founder chat fallback `5246182877` (crons — same as n8n backup)
+- AI model: `AI_MODEL` var, `@cf/zai-org/glm-4.7-flash` in production (Workers AI); same value is the code fallback in pipeline.js/provider.js
+- Founder identity comes only from `FOUNDER_CHAT_ID`; there is no fallback identity for the Telegram gate or critical alerts (fail closed)
