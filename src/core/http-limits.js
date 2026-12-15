@@ -15,6 +15,10 @@ export const BODY_LIMITS = {
   order: 2_200_000,
   // Bridge calls are small JSON.
   smallJson: 256_000,
+  // Free preview: CSV text for QA counts over at most 5,000 rows. 512KB is
+  // generous for that while bounding unauthenticated parse work; the row cap
+  // itself is enforced in src/human/preview.js.
+  preview: 512_000,
 };
 
 export class BodyTooLargeError extends Error {

@@ -1,8 +1,9 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-15 (Telegram removal + CEO appointment, on top of
-Wave 3: one official offer, human path, R2+SHA-256 storage abstraction,
-demand instrumentation, typecheck, migration 0010).
+Last updated: 2026-12-15 (development wave: free preview endpoint, PR
+#192/#104 implemented, Clean v1 retirement switch, e2e mock journey test,
+CEO cadence/decision log, migration 0008 — on top of Telegram removal +
+CEO appointment and Waves 1–3).
 If another document disagrees with this file, this file wins until it is updated.
 
 ## What ATLAS is
@@ -37,8 +38,10 @@ founder approval; silence is not consent. See
   (0.01 USDC, up to 200 rows, free preview). Its engine
   (`src/clean-v1/engine.js`) is **deprecated for the official offer**
   (200-row/100KB cap) and kept only because that worker and its tests
-  pin it. The founder still needs to decide when to retire that worker
-  so only one offer is purchasable anywhere.
+  pin it. A retirement switch now exists (`CLEAN_V1_RETIRED`, default
+  off = still serving; see Development wave below for the exact flip
+  step). The founder still needs to decide when to flip it so only one
+  offer is purchasable anywhere.
 - Live in production (old build, see Deploy): Telegram founder channel —
   **still live in prod until this version is deployed**, because production
   runs the pre-Wave-1 build. In this code Telegram is fully removed:
@@ -50,9 +53,11 @@ founder approval; silence is not consent. See
 - Mock/planned: customer email delivery (MOCK; Resend adapter is
   free-tier-ready but not enabled), live payment proof, R2 bucket
   (abstraction shipped, bucket not created — see Wave 3 manual steps).
-- Human path exists in code: landing `/` + `/offer`, `/support`
-  (refund/retention policy), `POST /checkout` (honest 503 while paused,
-  mock labeled). Not deployed yet (see Deploy).
+- Human path exists in code: landing `/` + `/offer` (with a free-preview
+  form), `/support` (refund/retention policy), `POST /preview` (free,
+  first 10 cleaned rows + QA counts, stores nothing, works while paused),
+  `POST /checkout` (honest 503 while paused, mock labeled). Not deployed
+  yet (see Deploy).
 - Demand scan runs every 15 minutes; zero qualified requests so far, and the
   official measurement window has not started (see criterion below).
 - **Wave 1 hardening is merged to `main`** (PR #261, merge commit
@@ -197,7 +202,8 @@ old production build until deploy — that failure is truthful, not a bug.
   `0009_wave2_hardening.sql` captures runtime-only drift (quote/ledger
   columns, webhook secret, retention marker, runtime-only tables).
   **Not applied to production D1** — see `docs/migrations-state.md` for the
-  PRAGMA preflight before applying. 0008 stays reserved for PR #192.
+  PRAGMA preflight before applying. 0008 (PR #192) is now in repo — see
+  Development wave below.
 - **Discovery:** `/.well-known/security.txt` and `/sitemap.xml` added;
   both stay truthful while the paid offer is PAUSED.
 - **Manual founder steps** (environment protection, branch protection,
@@ -228,8 +234,8 @@ old production build until deploy — that failure is truthful, not a bug.
   unready; when genuinely live it hands off to the canonical x402
   resource. Human delivery reuses `src/orders/email.js`;
   `EMAIL_PROVIDER=MOCK` remains the default, Resend is the
-  free-tier-ready adapter. Free-preview endpoint is **not** exposed on
-  the main Worker yet (tier defined; Clean v1 still has its preview).
+  free-tier-ready adapter. Free-preview endpoint shipped on the main
+  Worker in the development wave below.
 - **Storage:** `src/orders/storage.js` computes SHA-256 on every put and
   verifies on get. If `env.FILES_R2` is bound, bytes go to R2
   (`orders/<order_id>/<file_kind>`) with D1 metadata; otherwise D1
@@ -263,14 +269,52 @@ old production build until deploy — that failure is truthful, not a bug.
   (5) decide Clean v1 worker retirement and any offer activation —
   activation is a separate founder decision, not part of Wave 3.
 
+## Development wave (2026-12-15, founder: "don't settle")
+
+- **Free preview on the main Worker:** `POST /preview` (JSON `{csv}` or
+  `text/csv`, 512KB body cap, 10/min/IP rate limit) reuses the official
+  engine (trim/empty-to-null/dedupe) + CSV formula neutralization, returns
+  the first 10 cleaned rows + QA counts over the whole file (≤5,000 input
+  rows), and **stores nothing** (handler has no DB access). Works while
+  the paid offer is PAUSED; responses say so and label payment MOCK only.
+  Landing page carries a preview form calling it. Not deployed yet.
+- **PR #192 implemented:** migration `0008_demand_scan_breaker_observability.sql`
+  (3 nullable columns `breaker_state`/`consecutive_failures`/`cooldown_ms`
+  on `demand_scan_source_runs`, no backfill) + `recordDemandScanSourceRun`
+  snapshots the source health row per scan (missing health = NULL, never
+  invented; pre-0008 databases fall back to the legacy insert). **Not
+  applied to production D1** — founder step in `docs/migrations-state.md`.
+- **PR #104 implemented:** `scripts/mcp-handshake-probe.mjs`
+  (`npm run probe:mcp`, docs in `docs/mcp-handshake-probe.md`). Token from
+  `ATLAS_MCP_ACCESS_TOKEN`/`MCP_ACCESS_TOKEN`/`MCP_BEARER_TOKEN`, never
+  printed; no token = graceful exit 0. The CI workflow copy is handed to
+  the founder manually (workflow files cannot be pushed by Muse, 403).
+- **Clean v1 retirement switch:** `CLEAN_V1_RETIRED` var on the clean-v1
+  worker, **default off = current truth (still serving)**. Exact flip
+  step: set `CLEAN_V1_RETIRED = "true"` in `wrangler.clean-v1.toml`
+  `[vars]` (or the Cloudflare dashboard var) and redeploy that worker
+  (`npx wrangler deploy --config wrangler.clean-v1.toml` or the existing
+  clean-v1 deploy workflow). Then `/x402/clean_v1` and its preview return
+  410 `CLEAN_V1_RETIRED` pointing at `/offer`; `/health` stays 200 with
+  `retired:true`. Reversible: set back to `"false"` + redeploy. Not
+  flipped — that is the founder's call.
+- **E2E mock human journey test:** landing → preview → paused checkout →
+  mock quote → delivery artifact (hash-verified storage + MOCK email) →
+  retention deletion, in `test/dev-wave-2026-12-15.test.mjs`.
+- **CEO cadence + decision log:** `docs/ceo-operating-cadence.md`
+  (daily/weekly checks, escalation, binding $0/no-contact/no-revenue-claim
+  limits) and `docs/decision-log.md` (seeded 2026-12-14/15 decisions).
+
+
 ## Known gaps (tracked, not hidden)
 
 - Waves 1–3 merged ≠ deployed: production still runs the pre-Wave-1 build
   until the founder triggers deploy (see Deploy above), and migrations
   0009/0010 are not applied to production D1 yet (runtime DDL is the
   safety net).
-- Trial-tier one-per-customer enforcement (`trialAlreadyUsed`) and a
-  main-Worker free-preview endpoint are launch gates, not live paths.
+- Trial-tier one-per-customer enforcement (`trialAlreadyUsed`) is wired
+  into `/checkout` eligibility reporting but is not yet a live payment
+  path (offer paused, payment MOCK only) — it remains a launch gate.
 - The Clean v1 worker remains separately deployed until the founder
   retires it; until then two purchasable surfaces technically exist,
   which is why the main offer must stay paused or Clean v1 retired

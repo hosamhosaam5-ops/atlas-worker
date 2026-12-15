@@ -149,6 +149,7 @@ export function publicOfferSummary({ active = false, origin = '' } = {}) {
           human_page: origin + '/offer',
           support_page: origin + '/support',
           checkout_endpoint: origin + '/checkout',
+          preview_endpoint: origin + '/preview',
           x402_resource: origin + '/x402/' + OFFER_PRODUCT_ID,
         }
       : {}),

@@ -79,6 +79,39 @@ and a QA report delivered with the cleaned file by email.</p></div>
   <li>ارفع ملف CSV أو XLSX وبريدك الإلكتروني. <span dir="ltr">Upload your CSV/XLSX file and email address.</span></li>
   <li>يصلك الملف النظيف وتقرير الجودة بالبريد. <span dir="ltr">The cleaned file and QA report arrive by email.</span></li>
 </ol>
+<h2>معاينة مجانية / Free preview</h2>
+<p>الصق CSV هنا لترى أول 10 صفوف منظّفة وملخص جودة (QA) عن الملف كله. المعاينة مجانية،
+تعمل حتى أثناء توقف العرض المدفوع، ولا تُحفظ بياناتك — تُعالج في الذاكرة وتُحذف فوراً.</p>
+<div dir="ltr"><p>Paste CSV to see the first 10 cleaned rows plus QA counts for the whole file.
+The preview is free, works while paid checkout is paused, and your data is not stored —
+it is processed in memory and discarded.</p></div>
+<label for="preview-csv">CSV</label>
+<textarea id="preview-csv" dir="ltr" rows="8" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="name,email&#10; alpha ,a@example.com&#10;beta,"></textarea>
+<p><button id="preview-run" type="button">تشغيل المعاينة / Run free preview</button></p>
+<pre id="preview-result" dir="ltr" style="white-space:pre-wrap;word-break:break-word;background:#f4f4f4;border:1px solid #ddd;border-radius:8px;padding:1rem;display:none"></pre>
+<p>${active
+    ? 'المعاينة مجانية؛ الطلبات المدفوعة عبر نقطة الدفع الرسمية أعلاه. <span dir="ltr">Preview is free; paid orders go through the official checkout above.</span>'
+    : 'ملاحظة: الدفع متوقف حالياً (PAUSED) — المعاينة المجانية فقط متاحة، لا ترسل أي دفعة. <span dir="ltr">Note: paid checkout is PAUSED — only the free preview is available; do not submit payment.</span>'}</p>
+<script>
+(function () {
+  var btn = document.getElementById('preview-run');
+  var box = document.getElementById('preview-csv');
+  var out = document.getElementById('preview-result');
+  btn.addEventListener('click', function () {
+    out.style.display = 'block';
+    out.textContent = '...';
+    fetch('/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ csv: box.value })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data.ok) { out.textContent = 'Error: ' + (data.error || 'PREVIEW_FAILED') + '\\n' + (data.message || ''); return; }
+      var lines = [data.message, '', 'QA: ' + JSON.stringify(data.qa), '', data.preview_csv];
+      out.textContent = lines.join('\\n');
+    }).catch(function () { out.textContent = 'Preview request failed. Please retry.'; });
+  });
+})();
+</script>
 <p><a href="/support">الدعم وسياسة الاسترداد / Support &amp; refund policy</a></p>
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·

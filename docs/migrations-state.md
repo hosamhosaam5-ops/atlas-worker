@@ -190,3 +190,34 @@ No Time Travel restore was performed.
   `FILES_R2` binding are founder setup steps documented in STATUS.md
   and the commented block in `wrangler.toml`. Without the binding the
   Worker keeps D1 file storage; the hash columns work either way.
+
+## 0008 — per-scan circuit-breaker observability (PR #192)
+
+**Status: IN REPO (development wave 2026-12-15), NOT APPLIED TO PRODUCTION**
+
+- **Migration file:** `migrations/0008_demand_scan_breaker_observability.sql`
+- **Adds:** exactly three nullable columns on `demand_scan_source_runs` —
+  `breaker_state TEXT`, `consecutive_failures INTEGER`, `cooldown_ms INTEGER`.
+  No backfill/defaults: historical rows keep NULL (their scan-time breaker
+  state is unknown and must not be invented).
+- **Why it lands after 0009/0010:** 0008 was reserved by PR #192 while Waves
+  2–3 merged 0009/0010. The development wave implemented #192's code +
+  migration, filling the gap. Applying 0008 after 0009/0010 is safe: it only
+  adds columns nothing else references. Suggested production order:
+  0008, then 0009, then 0010 (any order works; do not renumber).
+- **Code:** `recordDemandScanSourceRun` snapshots the source's
+  `demand_source_health` row after its outcome is recorded (explicit caller
+  values win; missing/unreadable health stays NULL). On a pre-0008 database
+  it falls back to the legacy insert, so deploying code before applying
+  0008 does not lose scan metrics.
+- **Before applying to production:** read-only preflight
+  (`PRAGMA table_info(demand_scan_source_runs);` — confirm the three columns
+  are absent; if present, skip), capture a Time Travel bookmark in the same
+  run, execute only the 0008 file
+  (`wrangler d1 execute atlas_db --remote --file=migrations/0008_demand_scan_breaker_observability.sql`),
+  verify the three nullable columns and unchanged row count, then check
+  `/health`. A guarded workflow copy is handed to the founder manually
+  (Muse's GitHub tools cannot push `.github/workflows/**`).
+- **Local proof:** `test/dev-wave-2026-12-15.test.mjs` applies 0008 over a
+  pre-0008 schema (historical row survives as NULL), records
+  OPEN/HALF_OPEN/missing-health snapshots, and proves the pre-0008 fallback.

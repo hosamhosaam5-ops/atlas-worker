@@ -13,7 +13,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "probe:mcp": "node scripts/mcp-handshake-probe.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260926.1",
