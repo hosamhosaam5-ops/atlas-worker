@@ -389,6 +389,8 @@ await (async function () {
   T('idem.DB PK(order_id) enforced', threw);
 
   // concurrent orders with same tx_hash: exactly one wins the DB claim
+  // (fresh quote: quotes are single-use since Wave 2, the earlier one is consumed)
+  await addQuote(db, 'client@example.com', 1);
   const txC = '0x' + 'aa'.repeat(32);
   const [c1, c2] = await Promise.all([
     processOrder(db, env, baseInput({ tx_hash: txC, __order_id: 'ORD-CONC-1' })),

@@ -1,4 +1,5 @@
--- ATLAS Serverless D1 Schema — M1
+-- ATLAS Serverless D1 Schema — M1 (legacy snapshot; migrations/ is canonical
+-- since Wave 2, see docs/migrations-state.md. Kept in sync for local tests.)
 -- Idempotency enforced at DB level (UNIQUE), not just in code.
 
 CREATE TABLE IF NOT EXISTS event_log (
@@ -19,6 +20,9 @@ CREATE TABLE IF NOT EXISTS order_quotes (
   status TEXT NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE | USED | CANCELLED
   note TEXT,
   product_id TEXT,
+  expires_at TEXT,
+  consumed_at TEXT,
+  consumed_by_order_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- More than one ACTIVE quote per client is ambiguous and must be rejected
@@ -33,6 +37,9 @@ CREATE TABLE IF NOT EXISTS order_ledger (
   product_id TEXT,
   status TEXT NOT NULL,
   error TEXT,
+  settlement_mode TEXT NOT NULL DEFAULT 'MOCK',
+  chain_id TEXT,
+  files_purged_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT
 );

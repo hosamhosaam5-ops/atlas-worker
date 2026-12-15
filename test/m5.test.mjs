@@ -415,7 +415,8 @@ async function addQuote(db, email, amount) {
 // ================= 11. Performance =================
 (async function () {
   const db = await freshDb('/tmp/atlas-m5-perf.sqlite');
-  await addQuote(db, 'perf@example.com', 1);
+  // Quotes are single-use since Wave 2: one quote per perf order/client.
+  for (let i = 0; i < 20; i++) await addQuote(db, 'perf' + i + '@example.com', 1);
   const env = { DB: db, PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', EMAIL_PROVIDER: 'MOCK', FILE_STORAGE: 'LOCAL', TELEGRAM_PROVIDER: 'MOCK', AI_PROVIDER: 'MOCK' };
   const outbox = createOutbox(db);
   // webhook-style latency: outbox deliver (deterministic MOCK provider, no external latency)
@@ -432,7 +433,7 @@ async function addQuote(db, email, amount) {
   // concurrency burst: 20 parallel order deliveries with unique txs
   const t0 = Date.now();
   const results = await Promise.all(Array.from({ length: 20 }, (_, i) =>
-    processOrder(db, env, baseInput({ client_email: 'perf@example.com', tx_hash: '0x' + String(i).padStart(4, '0') + 'ab'.repeat(30), __order_id: 'ORD-PERF-' + i }))));
+    processOrder(db, env, baseInput({ client_email: 'perf' + i + '@example.com', tx_hash: '0x' + String(i).padStart(4, '0') + 'ab'.repeat(30), __order_id: 'ORD-PERF-' + i }))));
   const burstMs = Date.now() - t0;
   const delivered = results.filter(r => r.order_status === 'DELIVERED').length;
   T('perf.20 concurrent orders all DELIVERED in ' + burstMs + 'ms', delivered === 20, 'delivered=' + delivered);

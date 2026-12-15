@@ -15,6 +15,7 @@ import { createOutbox } from '../core/outbox.js';
 import { recordReputation } from '../autonomy/registry.js';
 import { neutralizeCsvFormula } from '../core/csv-safety.js';
 import { emitAgentEvent } from '../autonomy/p1.js';
+import { claimQuote } from '../commercial/control.js';
 
 const MAX_DATA_ROWS = 5000;
 // D1 stores file bytes as Base64 text. Keep the encoded value safely below D1's 2,000,000-byte row/value limit.
@@ -425,9 +426,19 @@ export async function processOrder(db, env, input) {
       return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', message: 'Facilitator confirmed settlement but independent receipt verification needs reconciliation. Payment remains recorded as PAID.', audit: a, latency_ms: Date.now() - t0 };
     }
   } else {
+    // A tx_hash already claimed by another order is a duplicate regardless of
+    // quote state (the quote may already be consumed by the first order).
+    // Read-only: a no-quote request still never consumes a fresh tx_hash.
+    const priorTxClaim = await db.prepare(
+      "SELECT order_id FROM order_ledger WHERE tx_hash = ? LIMIT 1"
+    ).bind(meta.tx_hash).first();
+    if (priorTxClaim && String(priorTxClaim.order_id) !== String(meta.order_id)) {
+      const a = await audit(db, 'order', meta.order_id, meta, 'DUPLICATE_TX', 'tx_hash already claimed by ' + String(priorTxClaim.order_id));
+      return { order_id: meta.order_id, order_status: 'DUPLICATE_TX', message: 'This payment transaction was already used or is being processed. Order rejected.', audit: a, latency_ms: Date.now() - t0 };
+    }
     // --- Resolve Agreed Price (production only) ---
     const { results: quoteRows } = await db.prepare(
-      "SELECT quote_id, client_email, agreed_amount, product_id FROM order_quotes WHERE client_email = ? AND status = 'ACTIVE'"
+      "SELECT quote_id, client_email, agreed_amount, product_id FROM order_quotes WHERE client_email = ? AND status = 'ACTIVE' AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))"
     ).bind(meta.client_email).all();
     priceMeta = applyResolvedPrice(meta, quoteRows);
     if (!priceMeta.price_ok) {
@@ -477,6 +488,19 @@ export async function processOrder(db, env, input) {
     // --- Payment gate (Evaluate Payment via provider adapter; fixtures are SYNTHETIC) ---
     const receipt = await fetchReceipt(env, meta.tx_hash);
     gate = evaluatePaymentSafe(receipt, priceMeta, meta.tx_hash, '0x2105');
+    if (gate.payment_status === 'PENDING_CONFIRMATION') {
+      // Paid but not yet buried: preserve the tx claim and route to review.
+      // Never PAYMENT_FAILED (that would invite a duplicate payment) and
+      // never deliver on an unconfirmed receipt.
+      await finalizeLedger(db, meta.order_id, {
+        status: 'REVIEW_REQUIRED', payment_status: 'PENDING_CONFIRMATION', amount_paid: gate.amount_paid, product_id: priceMeta.product_id,
+        price_source: priceMeta.price_source, expected_amount: priceMeta.expected_amount,
+        quote_ref: priceMeta.quote_ref, file_name: meta.file_name, file_ext: meta.file_ext,
+        last_error: gate.payment_detail,
+      });
+      const a = await audit(db, 'order', meta.order_id, meta, 'REVIEW_REQUIRED', gate.payment_status);
+      return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', message: 'Payment received but awaiting on-chain confirmations. Do not pay again; the order is queued for reconciliation.', audit: a, latency_ms: Date.now() - t0 };
+    }
     if (gate.payment_status !== 'PAID') {
       await finalizeLedger(db, meta.order_id, {
         status: 'PAYMENT_FAILED', payment_status: gate.payment_status, amount_paid: gate.amount_paid, product_id: priceMeta.product_id,
@@ -486,6 +510,24 @@ export async function processOrder(db, env, input) {
       });
       const a = await audit(db, 'order', meta.order_id, meta, 'PAYMENT_FAILED', gate.payment_status);
       return { order_id: meta.order_id, order_status: 'PAYMENT_FAILED', message: 'Payment not confirmed: ' + gate.payment_status + ' (' + gate.payment_detail + '). Order recorded for founder review.', audit: a, latency_ms: Date.now() - t0 };
+    }
+    // Single-use quote: claim atomically only now that payment is PAID, so a
+    // failed/pending payment never burns the quote. Losing the claim means
+    // the quote was already consumed (or expired mid-flight): the customer
+    // has paid, so preserve as PAID + REVIEW_REQUIRED, never deliver free
+    // and never reject as unpaid.
+    if (priceMeta.quote_ref) {
+      const claimedQuote = await claimQuote(db, priceMeta.quote_ref, meta.order_id);
+      if (!claimedQuote) {
+        await finalizeLedger(db, meta.order_id, {
+          status: 'REVIEW_REQUIRED', payment_status: 'PAID', amount_paid: gate.amount_paid, product_id: priceMeta.product_id,
+          price_source: priceMeta.price_source, expected_amount: priceMeta.expected_amount,
+          quote_ref: priceMeta.quote_ref, file_name: meta.file_name, file_ext: meta.file_ext,
+          last_error: 'QUOTE_ALREADY_CONSUMED_OR_EXPIRED',
+        });
+        const a = await audit(db, 'order', meta.order_id, meta, 'REVIEW_REQUIRED', 'QUOTE_ALREADY_CONSUMED_OR_EXPIRED');
+        return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', message: 'Payment confirmed but the quote was already used or expired. Payment preserved for founder reconciliation; do not pay again.', audit: a, latency_ms: Date.now() - t0 };
+      }
     }
   }
 
@@ -558,7 +600,7 @@ export async function processOrder(db, env, input) {
     score_delta: finalStatus === 'DELIVERED' ? 1 : -0.25,
     evidence: {status: finalStatus, delivery_status: dlv.delivery_status, qa_status: 'PASS'}
   });
-  if (!meta.test_mode) { try { await emitAgentEvent(db,{type:finalStatus === 'DELIVERED' ? 'order.completed' : 'order.failed',data:{order_id:meta.order_id,client_email:meta.client_email,status:finalStatus,product_id:meta.product_id}}); } catch {} }
+  if (!meta.test_mode) { try { await emitAgentEvent(db,{type:finalStatus === 'DELIVERED' ? 'order.completed' : 'order.failed',data:{order_id:meta.order_id,status:finalStatus,product_id:meta.product_id}}); } catch {} }
   return {
     order_id: meta.order_id,
     order_status: finalStatus, delivery: dlv, qa_report: qa.qa_report, product_id: priceMeta.product_id, quote_ref: qa.quote_ref,

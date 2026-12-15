@@ -1,7 +1,12 @@
 // ATLAS commercial control plane: product catalog, quotes, and financial approvals.
 // No payment is initiated here. Financial state is explicit and founder-gated.
+// D1 statements support unbound run()/all(); lightweight test shims may only
+// expose bind().run(). Accept both so the order pipeline can call this safely.
+const execStmt = (db, sql) => { const st = db.prepare(sql); return st.run ? st.run() : st.bind().run(); };
+const allStmt = (db, sql) => { const st = db.prepare(sql); return st.all ? st.all() : st.bind().all(); };
+
 export async function ensureCommercialSchema(db) {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS products (
+  await execStmt(db, `CREATE TABLE IF NOT EXISTS products (
     product_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     description TEXT NOT NULL,
@@ -12,8 +17,8 @@ export async function ensureCommercialSchema(db) {
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS financial_approvals (
+  )`);
+  await execStmt(db, `CREATE TABLE IF NOT EXISTS financial_approvals (
     approval_id TEXT PRIMARY KEY,
     order_id TEXT,
     quote_id INTEGER,
@@ -25,27 +30,43 @@ export async function ensureCommercialSchema(db) {
     reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     decided_at TEXT
-  )`).run();
+  )`);
 
   // Quote/product integrity: every product quote records the exact catalog item.
-  await db.prepare(`CREATE TABLE IF NOT EXISTS order_quotes (
+  await execStmt(db, `CREATE TABLE IF NOT EXISTS order_quotes (
     quote_id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_email TEXT NOT NULL,
     agreed_amount REAL NOT NULL,
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     note TEXT,
     product_id TEXT,
+    expires_at TEXT,
+    consumed_at TEXT,
+    consumed_by_order_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`).run();
-  const { results: quoteCols } = await db.prepare('PRAGMA table_info(order_quotes)').all();
+  )`);
+  const { results: quoteCols } = await allStmt(db, 'PRAGMA table_info(order_quotes)');
   const quoteHave = new Set((quoteCols || []).map(c => c.name));
   if (!quoteHave.has('product_id')) {
-    await db.prepare('ALTER TABLE order_quotes ADD COLUMN product_id TEXT').run();
+    await execStmt(db, 'ALTER TABLE order_quotes ADD COLUMN product_id TEXT');
   }
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_order_quotes_product ON order_quotes(product_id, status)').run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_order_quotes_email ON order_quotes(client_email, status)').run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_products_status ON products(status)').run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_financial_approvals_status ON financial_approvals(status, created_at)').run();
+  // Wave 2: quotes expire (default 7 days) and are single-use.
+  if (!quoteHave.has('expires_at')) {
+    await execStmt(db, 'ALTER TABLE order_quotes ADD COLUMN expires_at TEXT');
+  }
+  if (!quoteHave.has('consumed_at')) {
+    await execStmt(db, 'ALTER TABLE order_quotes ADD COLUMN consumed_at TEXT');
+  }
+  if (!quoteHave.has('consumed_by_order_id')) {
+    await execStmt(db, 'ALTER TABLE order_quotes ADD COLUMN consumed_by_order_id TEXT');
+  }
+  // Legacy ACTIVE rows created before expiry existed get a fresh 7-day
+  // window from first sight, not an instant expiry.
+  await execStmt(db, "UPDATE order_quotes SET expires_at = datetime('now', '+7 days') WHERE status='ACTIVE' AND expires_at IS NULL");
+  await execStmt(db, 'CREATE INDEX IF NOT EXISTS idx_order_quotes_product ON order_quotes(product_id, status)');
+  await execStmt(db, 'CREATE INDEX IF NOT EXISTS idx_order_quotes_email ON order_quotes(client_email, status)');
+  await execStmt(db, 'CREATE INDEX IF NOT EXISTS idx_products_status ON products(status)');
+  await execStmt(db, 'CREATE INDEX IF NOT EXISTS idx_financial_approvals_status ON financial_approvals(status, created_at)');
 }
 
 export async function listProducts(db, includeDrafts=false) {
@@ -75,7 +96,8 @@ export async function upsertProduct(db, p) {
   return await db.prepare('SELECT * FROM products WHERE product_id=?').bind(productId).first();
 }
 
-export async function createQuote(db,{client_email,agreed_amount,note='',product_id=null}) {
+export const DEFAULT_QUOTE_TTL_DAYS = 7;
+export async function createQuote(db,{client_email,agreed_amount,note='',product_id=null,expires_in_days=DEFAULT_QUOTE_TTL_DAYS}) {
   await ensureCommercialSchema(db);
   const email=String(client_email||'').trim().toLowerCase();
   const amount=Number(agreed_amount);
@@ -88,9 +110,11 @@ export async function createQuote(db,{client_email,agreed_amount,note='',product
     if(!product || product.status!=='ACTIVE') throw new Error('PRODUCT_NOT_ACTIVE');
   }
 
-  const r=await db.prepare('INSERT INTO order_quotes(client_email,agreed_amount,status,note,product_id) VALUES(?,?,\'ACTIVE\',?,?)')
-    .bind(email,amount,String(note||''),productId||null).run();
-  return {quote_id:r.meta.last_row_id,client_email:email,agreed_amount:amount,status:'ACTIVE',product_id:productId||null};
+  const ttlDays=Math.min(90,Math.max(1,Math.floor(Number(expires_in_days)||DEFAULT_QUOTE_TTL_DAYS)));
+  const expiresAt=new Date(Date.now()+ttlDays*24*60*60*1000).toISOString().replace('T',' ').slice(0,19);
+  const r=await db.prepare('INSERT INTO order_quotes(client_email,agreed_amount,status,note,product_id,expires_at) VALUES(?,?,\'ACTIVE\',?,?,?)')
+    .bind(email,amount,String(note||''),productId||null,expiresAt).run();
+  return {quote_id:r.meta.last_row_id,client_email:email,agreed_amount:amount,status:'ACTIVE',product_id:productId||null,expires_at:expiresAt};
 }
 
 export async function requestFinancialApproval(db,{order_id=null,quote_id=null,action,amount_usdc=null,requested_by='founder',reason=''}) {
@@ -130,4 +154,19 @@ export async function listFinancialApprovals(db,{status=null,limit=50}={}) {
   }
   const {results}=await db.prepare('SELECT * FROM financial_approvals ORDER BY created_at DESC LIMIT ?').bind(n).all();
   return results||[];
+}
+
+// Atomically claim a quote for one order (single-use). Returns true only for
+// the caller that flipped ACTIVE+unexpired+unconsumed -> USED. The order
+// pipeline claims only after payment is confirmed PAID, so a failed payment
+// never burns the customer's quote; a second paid order with the same quote
+// loses the claim and must be reviewed instead of delivered free.
+export async function claimQuote(db, quoteId, orderId) {
+  await ensureCommercialSchema(db);
+  const res = await db.prepare(
+    "UPDATE order_quotes SET status='USED', consumed_at=datetime('now'), consumed_by_order_id=? " +
+    "WHERE quote_id=? AND status='ACTIVE' AND consumed_at IS NULL " +
+    "AND (expires_at IS NULL OR expires_at > datetime('now'))"
+  ).bind(String(orderId), Number(quoteId)).run();
+  return Number(res?.meta?.changes || 0) === 1;
 }
