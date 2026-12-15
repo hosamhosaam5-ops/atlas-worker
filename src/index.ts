@@ -65,6 +65,14 @@ import { isLocalX402TestMode } from './core/runtimeFlags.js';
 import { getPaidOfferReadinessError } from './core/paidOfferReadiness.js';
 // @ts-ignore
 import { normalizeActiveCommerceManifestRequest } from './core/commerceManifestGuard.js';
+// @ts-ignore
+import { MCP_TOOLS, REQUIRED_SCOPE_BY_TOOL, FOUNDER_GATED_TOOLS } from './mcp/tools-registry.js';
+// @ts-ignore
+import { validateStateRow, validateMemoryRow } from './mcp/write-guards.js';
+// @ts-ignore
+import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited, readJsonLimited, requestWithBody, rateLimit } from './core/http-limits.js';
+// @ts-ignore
+import { runRetention } from './crons/retention.js';
 
 interface Env {
   DB: D1Database;
@@ -153,7 +161,7 @@ function pausedAgentCard(origin: string) {
 async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext & { readonly auth?: { scope?: string[]; audience?: string }; readonly props?: Record<string, unknown> }) {
   const json=(data:unknown,status=200,headers:Record<string,string>={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json",...headers}});
   if(request.method!=="POST")return json({jsonrpc:"2.0",error:{code:-32000,message:"Method Not Allowed"}},405,{Allow:"POST"});
-  let msg:any;try{msg=await request.json();}catch{return json({jsonrpc:"2.0",error:{code:-32700,message:"Parse error"}},400);}
+  let msg:any;try{msg=await readJsonLimited(request,BODY_LIMITS.mcp);}catch(e:any){if(e instanceof BodyTooLargeError)return json({jsonrpc:"2.0",error:{code:-32000,message:"REQUEST_BODY_TOO_LARGE",max_bytes:e.max_bytes}},413);return json({jsonrpc:"2.0",error:{code:-32700,message:"Parse error"}},400);}
   const id=msg&&Object.prototype.hasOwnProperty.call(msg,"id")?msg.id:null;const result=(payload:any)=>json({jsonrpc:"2.0",id,...payload},200,{"MCP-Protocol-Version":"2025-03-26"});
   if(!msg||msg.jsonrpc!=="2.0")return result({error:{code:-32600,message:"Invalid Request"}});
   const authScopes=Array.isArray(ctx?.auth?.scope)?ctx.auth.scope:[];
@@ -169,60 +177,20 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
   if(msg.method==="initialize")return result({result:{protocolVersion:"2025-03-26",capabilities:{tools:{listChanged:false}},serverInfo:{name:"ATLAS Cloudflare",version:"2.1.0"}}});
   if(msg.method==="notifications/initialized")return new Response(null,{status:202});
   if(msg.method==="ping")return result({result:{}});
-  if(msg.method==="tools/list")return result({result:{tools:[
-   {name:"health",description:"Read ATLAS Worker health and provider status.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"read_state",description:"Read ATLAS execution state from D1.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:200}},additionalProperties:false}},
-   {name:"read_tables",description:"Read ATLAS CEO memory and operational table counts.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{memory_limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
-   {name:"read_workflow_metadata",description:"Read ATLAS Worker and MCP metadata.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"read_events",description:"Read Telegram/bridge event log metadata for safe recovery diagnostics. Payload bodies are never returned.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{source:{type:["string","null"]},status:{type:["string","null"]},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
-   {name:"write_state",description:"Upsert up to 100 validated execution-state rows.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{rows:{type:"array",maxItems:100}},required:["rows"],additionalProperties:false}},
-   {name:"write_memory",description:"Append up to 100 validated CEO memory rows.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{rows:{type:"array",maxItems:100}},required:["rows"],additionalProperties:false}},
-   {name:"list_products",description:"List ATLAS products. Drafts require explicit include_drafts.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{include_drafts:{type:"boolean"}},additionalProperties:false}},
-   {name:"upsert_product",description:"Create or update a product. Default status is DRAFT; no launch or payment occurs.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{product_id:{type:"string"},name:{type:"string"},description:{type:"string"},unit:{type:"string"},price_usdc:{type:"number"},pricing_mode:{type:"string"},status:{type:"string"}},required:["product_id","name","description"],additionalProperties:false}},
-   {name:"create_quote",description:"Create a founder-controlled quote for an ACTIVE product or standalone client.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{client_email:{type:"string"},agreed_amount:{type:"number"},note:{type:"string"},product_id:{type:["string","null"]}},required:["client_email","agreed_amount"],additionalProperties:false}},
-   {name:"request_financial_approval",description:"Create a PENDING founder financial approval record. It never moves funds.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{order_id:{type:["string","null"]},quote_id:{type:["integer","null"]},action:{type:"string"},amount_usdc:{type:["number","null"]},requested_by:{type:"string"},reason:{type:"string"}},required:["action"],additionalProperties:false}},
-   {name:"decide_financial_approval",description:"Record a founder approval decision (APPROVED or REJECTED). Identity is derived server-side from the authenticated OAuth subject; client-supplied decided_by is not accepted.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{approval_id:{type:"string"},status:{type:"string",enum:["APPROVED","REJECTED"]},reason:{type:"string"}},required:["approval_id","status"],additionalProperties:false}},
-   {name:"list_capabilities",description:"List ATLAS capability registry entries and health metadata.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{kind:{type:"string"},limit:{type:"integer",minimum:1,maximum:200}},additionalProperties:false}},
-   {name:"autonomy_snapshot",description:"Read the bounded autonomy snapshot: capabilities, policy, identity, and demand signals.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"get_autonomy_policy",description:"Read ATLAS autonomous execution guardrails.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"check_autonomy_budget",description:"Check whether a proposed autonomous workload stays within ATLAS execution limits.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{tool_calls:{type:"integer"},retries:{type:"integer"},execution_seconds:{type:"number"},external_requests:{type:"integer"},build_iterations:{type:"integer"},outbound_spend_usdc:{type:"number"}},additionalProperties:false}},
-   {name:"discover_capabilities",description:"Read-only discovery and health probe of configured free-first capabilities and agent-native services.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"scan_agent_demand",description:"Read-only scan for public agent-native demand signals; never applies, messages, pays, or creates an order.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"acquisition_cycle",description:"Run the bounded autonomous acquisition discovery cycle: capability discovery plus public demand scan.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"select_llm_route",description:"Select currently available free-first LLM routes without invoking a provider.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{preferFree:{type:"boolean"}},additionalProperties:false}},
-   {name:"list_financial_approvals",description:"List financial approval records and lifecycle states.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{status:{type:["string","null"]},limit:{type:"integer"}},additionalProperties:false}},
-   {name:"discover_agent_marketplaces",description:"Probe public agent marketplaces. Never authenticates, applies, messages, or spends.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"prepare_offer",description:"Prepare a bounded offer from a qualified demand signal. External sending is never attempted.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{signal_id:{type:"integer"},price_usdc:{type:"number"},message:{type:"string"}},required:["signal_id"],additionalProperties:false}},
-   {name:"negotiate_offer",description:"Calculate a bounded midpoint proposal; founder quote remains required.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{action_key:{type:"string"},counter_price_usdc:{type:"number"}},required:["action_key","counter_price_usdc"],additionalProperties:false}},
-   {name:"product_intelligence",description:"Read demand, product, and order signals to recommend reuse before building.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"create_agent_webhook",description:"Register an HTTPS webhook for agent lifecycle events.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{agent_id:{type:"string"},url:{type:"string"},events:{type:"array"}},required:["agent_id","url"],additionalProperties:false}},
-   {name:"list_agent_webhooks",description:"List registered agent webhooks.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{agent_id:{type:"string"}},additionalProperties:false}},
-   {name:"growth_snapshot",description:"Read P2 growth runs, qualified actions, demand signals, partner discovery, and referral metrics.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"run_growth_cycle",description:"Run the bounded P2 growth cycle: public demand discovery, lead preparation, A2A partner discovery, and machine-readable acquisition assets. No outbound messages, applications, purchases, or spending.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"trust_snapshot",description:"Read verified ATLAS service trust metrics derived from real order and reputation records; no customer PII is returned.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"commerce_manifest",description:"Read the machine-readable ATLAS agent commerce lifecycle and payment safety contract.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{product_id:{type:"string"},price_usdc:{type:"number"}},additionalProperties:false}},
-   {name:"commerce_snapshot",description:"Read agent commerce session stages and verified trust metrics.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"create_commerce_session",description:"Start an inbound agent commerce session at DISCOVER. No payment or outbound action occurs.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{agent_id:{type:"string"},product_id:{type:"string"}},additionalProperties:false}},
-   {name:"advance_commerce_session",description:"Advance one bounded commerce lifecycle stage. This records state only and never sends funds.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{session_id:{type:"string"},stage:{type:"string"},quote_id:{type:["integer","null"]},payment_ref:{type:["string","null"]},order_id:{type:["string","null"]}},required:["session_id","stage"],additionalProperties:false}},
-   {name:"run_commercial_integration",description:"Run a real D1-backed order/quote/payment-gate/QA/delivery/idempotency/recovery integration suite using only MOCK payment and email adapters. Defaults to the active commercial catalog product when product_id is omitted; an explicit product_id may target another ACTIVE product.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{product_id:{type:"string"}},additionalProperties:false}},
-   {name:"replay_pending_events",description:"Explicitly replay one durably logged Telegram event stuck in PENDING. Atomic claim; no payment execution is performed by this tool itself.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{event_id:{type:"integer",minimum:1}},required:["event_id"],additionalProperties:false}},
-   {name:"execute_ceo",description:"Execute an ATLAS CEO request through the authenticated production bridge.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{founder_message:{type:"string",minLength:1,maxLength:20000},message_id:{type:"integer"}},required:["founder_message","message_id"],additionalProperties:false}},
-   {name:"browser_control",description:"Founder-only bounded browser control using Cloudflare Browser Run. Navigate, click, fill forms, press keys, select options, wait briefly, and inspect the current page. Three short launches per UTC day; HTTPS public sites only.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{url:{type:"string",format:"uri"},actions:{type:"array",maxItems:6,items:{type:"object",properties:{type:{type:"string",enum:["navigate","click","fill","press","select","wait","inspect"]},url:{type:"string"},selector:{type:"string"},value:{type:"string"},key:{type:"string"},ms:{type:"integer",minimum:0,maximum:3000}},required:["type"],additionalProperties:false}}},required:["url"],additionalProperties:false}}
-  ]}});
+  if(msg.method==="tools/list")return result({result:{tools:MCP_TOOLS}});
   if(msg.method!=="tools/call")return result({error:{code:-32601,message:"Method not found"}});
   const name=msg.params?.name,args=msg.params?.arguments||{};let out:any;
-  const requiredScopeByTool:any={
-    health:"mcp:read",read_state:"mcp:read",read_tables:"mcp:read",read_workflow_metadata:"mcp:read",read_events:"mcp:read",list_capabilities:"mcp:read",autonomy_snapshot:"mcp:read",get_autonomy_policy:"mcp:read",check_autonomy_budget:"mcp:read",select_llm_route:"mcp:read",
-    discover_capabilities:"mcp:execute",scan_agent_demand:"mcp:execute",acquisition_cycle:"mcp:execute",trust_snapshot:"mcp:read",commerce_manifest:"mcp:read",commerce_snapshot:"mcp:read",create_commerce_session:"mcp:write",advance_commerce_session:"mcp:write",
-    list_products:"mcp:read",list_financial_approvals:"mcp:read",
-    write_state:"mcp:write",write_memory:"mcp:write",upsert_product:"mcp:write",create_quote:"mcp:write",
-    request_financial_approval:"mcp:write",decide_financial_approval:"mcp:write",
-    run_commercial_integration:"mcp:execute",discover_agent_marketplaces:"mcp:execute",prepare_offer:"mcp:execute",negotiate_offer:"mcp:execute",product_intelligence:"mcp:read",create_agent_webhook:"mcp:write",list_agent_webhooks:"mcp:read",growth_snapshot:"mcp:read",run_growth_cycle:"mcp:execute",replay_pending_events:"mcp:execute",execute_ceo:"mcp:execute",browser_control:"mcp:execute"
-  };
+  const requiredScopeByTool:any=REQUIRED_SCOPE_BY_TOOL;
   const requiredScope=requiredScopeByTool[name];
   if(!requiredScope)return result({error:{code:-32602,message:"Unknown tool"}});
   const denied=requiredScope==="mcp:read"?requireScope("mcp:read"):requireScope(requiredScope);
   if(denied)return denied;
+  // Wave 2: every write/execute tool is founder-gated on top of its scope.
+  // Cloudflare Access (ChatGPT/Claude) authenticates a caller; only the
+  // founder OAuth subject may change state or execute. Reads stay scope-only.
+  if(FOUNDER_GATED_TOOLS.has(name)){
+    try{assertFounderIdentity(ctx,env);}catch{return result({result:{isError:true,content:[{type:"text",text:"FOUNDER_IDENTITY_REQUIRED"}]}});}
+  }
   try{
    if(name==="health"){await ensureAutonomySchema(env.DB);let db="unknown";try{await env.DB.prepare("SELECT 1").first();db="ok";}catch{}out={ok:db==="ok",service:"atlas-worker",db,ai_provider:env.AI_PROVIDER||"MOCK",ai_model:env.AI_MODEL||null,telegram:env.TELEGRAM_PROVIDER||"MOCK"};}
    else if(name==="read_state"){const limit=Math.min(200,Math.max(1,Number(args.limit||50)));const q=await env.DB.prepare("SELECT idempotency_key,record_kind,correlation_id,request_id,entity_type,entity_id,action_id,tool,status,progress,error_code,attempt_count,delivery_state,message_key,expires_at,created_at,updated_at FROM execution_state ORDER BY updated_at DESC LIMIT ?").bind(limit).all();out={rows:q.results||[]};}
@@ -236,16 +204,15 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="scan_agent_demand"){out=await scanAgentDemand(env.DB);}
    else if(name==="acquisition_cycle"){out=await acquisitionCycle(env.DB);}
    else if(name==="read_workflow_metadata")out={service:"ATLAS Cloudflare Worker",bridge:"/bridge/chatgpt",mcp:"/mcp",mcp_mode:"READ_WRITE_EXECUTE",mcp_transport:"Streamable HTTP",auth:"OAuth 2.1 via Cloudflare Access"};
-   else if(name==="write_state"){if(!Array.isArray(args.rows)||args.rows.length>100)throw new Error("INVALID_STATE_ROWS");let written=0;for(const row of args.rows){if(!row||!row.idempotency_key)throw new Error("INVALID_STATE_ROW");if(String(row.record_kind||"").toLowerCase()==="approval"||String(row.entity_type||"").toLowerCase()==="approval")throw new Error("APPROVAL_STATE_FORBIDDEN");const payload=row.payload_json!==undefined?String(row.payload_json):JSON.stringify(row.payload??{});await env.DB.prepare("INSERT INTO execution_state (idempotency_key,record_kind,correlation_id,request_id,entity_type,entity_id,action_id,tool,status,progress,payload_json,error_code,attempt_count,delivery_state,message_key,chunk_index,expires_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(idempotency_key) DO UPDATE SET status=excluded.status,payload_json=excluded.payload_json,updated_at=datetime('now')").bind(String(row.idempotency_key),row.record_kind??null,row.correlation_id??null,row.request_id??null,row.entity_type??null,row.entity_id??null,row.action_id??null,row.tool??null,row.status??null,row.progress??null,payload,row.error_code??null,row.attempt_count??0,row.delivery_state??null,row.message_key??null,row.chunk_index??null,row.expires_at??null).run();written++;}out={written};}
-   else if(name==="write_memory"){if(!Array.isArray(args.rows)||args.rows.length>100)throw new Error("INVALID_MEMORY_ROWS");for(const row of args.rows){if(!row||!String(row.content||"").trim())throw new Error("INVALID_MEMORY_ROW");await env.DB.prepare("INSERT INTO ceo_memory (category,content) VALUES (?,?)").bind(String(row.category||"fact"),String(row.content)).run();}out={written:args.rows.length};}
+   else if(name==="write_state"){if(!Array.isArray(args.rows)||args.rows.length>100)throw new Error("INVALID_STATE_ROWS");const validated=args.rows.map((row:any)=>({row,...validateStateRow(row)}));let written=0;for(const {row,key,payload} of validated){await env.DB.prepare("INSERT INTO execution_state (idempotency_key,record_kind,correlation_id,request_id,entity_type,entity_id,action_id,tool,status,progress,payload_json,error_code,attempt_count,delivery_state,message_key,chunk_index,expires_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(idempotency_key) DO UPDATE SET status=excluded.status,payload_json=excluded.payload_json,updated_at=datetime('now')").bind(key,row.record_kind??null,row.correlation_id??null,row.request_id??null,row.entity_type??null,row.entity_id??null,row.action_id??null,row.tool??null,row.status??null,row.progress??null,payload,row.error_code??null,row.attempt_count??0,row.delivery_state??null,row.message_key??null,row.chunk_index??null,row.expires_at??null).run();written++;}out={written};}
+   else if(name==="write_memory"){if(!Array.isArray(args.rows)||args.rows.length>100)throw new Error("INVALID_MEMORY_ROWS");const validated=args.rows.map((row:any)=>validateMemoryRow(row));for(const row of validated){await env.DB.prepare("INSERT INTO ceo_memory (category,content) VALUES (?,?)").bind(row.category,row.content).run();}out={written:validated.length};}
    else if(name==="list_products"){out={products:await listProducts(env.DB,args.include_drafts===true)};}
    else if(name==="upsert_product"){assertFounderCanActivateProduct(args,ctx,env);out=await upsertProduct(env.DB,args);}
    else if(name==="create_quote"){out=await createQuote(env.DB,args);}
    else if(name==="request_financial_approval"){out=await requestFinancialApproval(env.DB,args);}
    else if(name==="decide_financial_approval"){
+    assertFounderIdentity(ctx,env);
     const oauthSub=String((ctx as any)?.props?.login || (ctx as any)?.props?.sub || (ctx as any)?.props?.userId || "").trim();
-    const founderOauthSub=String(env.FOUNDER_OAUTH_SUB || "").trim();
-    if(!oauthSub || !founderOauthSub || oauthSub!==founderOauthSub) throw new Error("FOUNDER_IDENTITY_REQUIRED");
     out=await decideFinancialApproval(env.DB,{...args,decided_by:oauthSub});
    }
    else if(name==="list_financial_approvals"){out={approvals:await listFinancialApprovals(env.DB,args)};}
@@ -260,7 +227,7 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="trust_snapshot"){out=await trustSnapshot(env.DB);}
    else if(name==="commerce_manifest"){
     const manifestOrigin=new URL(request.url).origin;
-    if(!await atlasOfferIsActive(env.DB,env)){
+    if(!await atlasOfferIsActive(env.DB,env,request.url)){
      out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:"atlas_ai_data_qa_v1",offer_status:"PAUSED",pricing:null,protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
     }else out=commerceManifest(manifestOrigin,{
      ...normalizeActiveCommerceManifestRequest(args),
@@ -378,15 +345,43 @@ export default {
       return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
     if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /catalog.json\nAllow: /llms.txt\nDisallow: /dev/\nDisallow: /bridge/\nDisallow: /webhook/\n", {headers:{"content-type":"text/plain"}});
+    if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+    if (pathname === "/sitemap.xml" && request.method === "GET") {
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      const urls = ["/.well-known/agent-card.json", "/catalog.json", "/llms.txt", "/commerce.json", "/trust.json", ...(active ? ["/openapi.json", "/.well-known/x402"] : [])];
+      const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
+      return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
+    }
     if (pathname.startsWith("/r/") && request.method === "GET") { const code=decodeURIComponent(pathname.slice(3)).slice(0,100); await trackReferral(env.DB,{code,path:pathname,user_agent:request.headers.get("user-agent"),source:request.headers.get("referer")}); return Response.redirect(origin+"/catalog.json?ref="+encodeURIComponent(code),302); }
     if (pathname === "/a2a" && request.method === "GET" && !await atlasOfferIsActive(env.DB, env, request.url)) return new Response(JSON.stringify(pausedAgentCard(origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
-    if (pathname === "/a2a") return handleA2A(request,env);
+    if (pathname === "/a2a") {
+      if (request.method === "POST") {
+        const limited = rateLimit(request, { bucket: "a2a", limit: 30, windowMs: 60_000 });
+        if (limited) return limited;
+        const tooBig = contentLengthPreReject(request, BODY_LIMITS.a2a);
+        if (tooBig) return tooBig;
+        try {
+          const bytes = await readBodyLimited(request, BODY_LIMITS.a2a);
+          return handleA2A(requestWithBody(request, bytes), env);
+        } catch (e:any) {
+          if (e instanceof BodyTooLargeError) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE", max_bytes: e.max_bytes }, 413);
+          throw e;
+        }
+      }
+      return handleA2A(request,env);
+    }
     if (pathname === "/commerce.json" && request.method === "GET") {
       if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",offer_status:"PAUSED",pricing:null,protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
       return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS}));
     }
     if (pathname === "/trust.json" && request.method === "GET") return json(await trustSnapshot(env.DB));
     if ((request.method === "GET" || request.method === "POST") && pathname === "/x402/atlas_ai_data_qa_v1") {
+      if (request.method === "POST") {
+        const limited = rateLimit(request, { bucket: "x402", limit: 30, windowMs: 60_000 });
+        if (limited) return limited;
+        const tooBig = contentLengthPreReject(request, BODY_LIMITS.order);
+        if (tooBig) return tooBig;
+      }
       const localX402TestMode = isLocalX402TestMode(env as any, request.url);
       if (localX402TestMode) {
         // Test-only local route bootstrapping: production D1 schema remains managed by deployment migrations.
@@ -439,19 +434,46 @@ export default {
       const paymentRequiredHeader = btoa(JSON.stringify(req));
       if (request.method === "GET") return new Response(JSON.stringify(req), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
 
+      // Wave 2 ordering: PAYMENT-SIGNATURE presence/format/requirements are
+      // checked BEFORE reading or parsing the dataset (an unpaid caller must
+      // not force XLSX parsing), while dataset validation still runs BEFORE
+      // nonce claim/verify/settle (a malformed order must never settle).
+      const signatureHeader = request.headers.get("PAYMENT-SIGNATURE");
+      if (!signatureHeader) return new Response(JSON.stringify({ ok: false, error: "PAYMENT-SIGNATURE header is required" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      let paymentPayload;
+      try { paymentPayload = JSON.parse(atob(signatureHeader)); } catch { return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_SIGNATURE" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } }); }
+      if (paymentPayload?.x402Version !== 2 || !paymentPayload?.accepted || !paymentPayload?.payload) return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_PAYLOAD" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      const accepted = paymentPayload.accepted;
+      const requirementsMatch = String(accepted.scheme || "") === String(paymentRequirements.scheme)
+        && String(accepted.network || "") === String(paymentRequirements.network)
+        && String(accepted.asset || "").toLowerCase() === String(paymentRequirements.asset).toLowerCase()
+        && String(accepted.payTo || "").toLowerCase() === String(paymentRequirements.payTo).toLowerCase()
+        && String(accepted.amount || "") === String(paymentRequirements.amount);
+      if (!requirementsMatch) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_REQUIREMENTS_MISMATCH" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+
+      const nonce = String(paymentPayload.payload?.authorization?.nonce || "").trim();
+      if (!nonce) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_NONCE_REQUIRED" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+
       // Parse and validate the paid resource request BEFORE settlement. A malformed
       // order must never cause a customer payment to be settled.
       let input: any = {};
       const ct = request.headers.get("content-type") || "";
+      let cappedRequest: Request;
+      try {
+        cappedRequest = requestWithBody(request, await readBodyLimited(request, BODY_LIMITS.order));
+      } catch (e:any) {
+        if (e instanceof BodyTooLargeError) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE", max_bytes: e.max_bytes }, 413);
+        throw e;
+      }
       try {
         if (ct.includes("multipart/form-data")) {
-          const form = await request.formData();
+          const form = await cappedRequest.formData();
           const file = form.get("file_upload");
           input.client_email = form.get("client_email");
           input.__file_name = file && typeof file === "object" && "name" in file ? String(file.name) : String(form.get("file_name") || "upload.csv");
           if (file && typeof file === "object" && "arrayBuffer" in file) input.__file_bytes = new Uint8Array(await file.arrayBuffer());
         } else {
-          const body: any = await request.json();
+          const body: any = await cappedRequest.json();
           input.client_email = body.client_email;
           input.__file_name = body.file_name || "upload.csv";
           if (body.file_base64) {
@@ -474,22 +496,6 @@ export default {
       } catch (e:any) {
         return json({ok:false,error:"INVALID_DATASET",detail:String(e?.message || e)},400);
       }
-
-      const signatureHeader = request.headers.get("PAYMENT-SIGNATURE");
-      if (!signatureHeader) return new Response(JSON.stringify({ ok: false, error: "PAYMENT-SIGNATURE header is required" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
-      let paymentPayload;
-      try { paymentPayload = JSON.parse(atob(signatureHeader)); } catch { return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_SIGNATURE" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } }); }
-      if (paymentPayload?.x402Version !== 2 || !paymentPayload?.accepted || !paymentPayload?.payload) return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_PAYLOAD" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
-      const accepted = paymentPayload.accepted;
-      const requirementsMatch = String(accepted.scheme || "") === String(paymentRequirements.scheme)
-        && String(accepted.network || "") === String(paymentRequirements.network)
-        && String(accepted.asset || "").toLowerCase() === String(paymentRequirements.asset).toLowerCase()
-        && String(accepted.payTo || "").toLowerCase() === String(paymentRequirements.payTo).toLowerCase()
-        && String(accepted.amount || "") === String(paymentRequirements.amount);
-      if (!requirementsMatch) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_REQUIREMENTS_MISMATCH" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
-
-      const nonce = String(paymentPayload.payload?.authorization?.nonce || "").trim();
-      if (!nonce) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_NONCE_REQUIRED" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
 
       // Idempotency is claimed before settlement. A unique D1 key prevents the same
       // EIP-3009 nonce from reaching /settle twice.
@@ -602,7 +608,13 @@ export default {
         resource_name: "ATLAS MCP"
       }), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" } });
     }
-    if (pathname === "/mcp" || pathname === "/authorize" || pathname === "/callback" || pathname === "/register" || pathname === "/token") return mcpOAuth.fetch(request, env, ctx);
+    if (pathname === "/mcp" || pathname === "/authorize" || pathname === "/callback" || pathname === "/register" || pathname === "/token") {
+      if (request.method === "POST") {
+        const tooBig = contentLengthPreReject(request, BODY_LIMITS.mcp);
+        if (tooBig) return tooBig;
+      }
+      return mcpOAuth.fetch(request, env, ctx);
+    }
     const url = new URL(request.url);
 
     // One-shot founder-authorized Telegram smoke test. Fixed founder recipient; never touches orders or settlements.
@@ -680,14 +692,25 @@ export default {
       if (orderReadinessError) {
         return json({ ok: false, error: 'ORDER_NOT_READY', detail: orderReadinessError }, 503);
       }
+      const limited = rateLimit(request, { bucket: 'order-webhook', limit: 30, windowMs: 60_000 });
+      if (limited) return limited;
+      const tooBig = contentLengthPreReject(request, BODY_LIMITS.order);
+      if (tooBig) return tooBig;
       const t0 = Date.now();
       await ensureCommercialSchema(env.DB);
       await ensureOrderSchema(env.DB);
       let input: any = {};
       const ct = request.headers.get('content-type') || '';
+      let cappedRequest: Request;
+      try {
+        cappedRequest = requestWithBody(request, await readBodyLimited(request, BODY_LIMITS.order));
+      } catch (e:any) {
+        if (e instanceof BodyTooLargeError) return json({ ok: false, error: 'REQUEST_BODY_TOO_LARGE', max_bytes: e.max_bytes }, 413);
+        throw e;
+      }
       try {
         if (ct.includes('multipart/form-data')) {
-          const form = await request.formData();
+          const form = await cappedRequest.formData();
           input.client_email = form.get('client_email');
           input.tx_hash = form.get('tx_hash');
           const file = form.get('file_upload');
@@ -697,7 +720,7 @@ export default {
           }
         } else {
           // JSON test path (no real file possible — used only by local tests)
-          const body: any = await request.json();
+          const body: any = await cappedRequest.json();
           input.client_email = body.client_email;
           input.tx_hash = body.tx_hash;
           if (body.file_base64) {
@@ -731,8 +754,9 @@ export default {
       const t0 = Date.now();
       let update: any;
       try {
-        update = await request.json();
-      } catch {
+        update = await readJsonLimited(request, BODY_LIMITS.smallJson);
+      } catch (e:any) {
+        if (e instanceof BodyTooLargeError) return json({ ok: false, error: 'REQUEST_BODY_TOO_LARGE', max_bytes: e.max_bytes }, 413);
         return json({ ok: false, error: 'bad json' }, 400);
       }
 
@@ -915,6 +939,7 @@ export default {
       // That wasted reads and made overlapping report sends possible at schedule boundaries.
       const scheduledJobs = [
         ['daily_report', '0 21 * * *', () => runDailyReport(env, undefined, alertAdapter)],
+        ['retention', '0 21 * * *', () => runRetention(env.DB)],
         ['revenue_watch', '*/30 * * * *', () => runRevenueWatch(env, undefined, alertAdapter)],
         ['telegraph_monitor', '*/15 * * * *', () => runTelegraphMonitor(env, undefined, alertAdapter)],
         ['growth_cycle', '*/15 * * * *', () => runGrowthCycle(env.DB, env.ATLAS_ORIGIN || 'https://atlas-worker.hosamhosaam5.workers.dev')],

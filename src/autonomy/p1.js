@@ -1,8 +1,9 @@
-async function ensureP1Schema(db){await db.prepare(`CREATE TABLE IF NOT EXISTS agent_webhooks (webhook_id TEXT PRIMARY KEY,agent_id TEXT NOT NULL,url TEXT NOT NULL,events_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT)`).run();await db.prepare(`CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY,source TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'SUBMITTED',input_json TEXT NOT NULL DEFAULT '{}',output_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT)`).run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_agent_webhooks_agent ON agent_webhooks(agent_id,status)').run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_agent_tasks_status ON agent_tasks(status,created_at)').run();await db.prepare(`CREATE TABLE IF NOT EXISTS customer_events (id INTEGER PRIMARY KEY AUTOINCREMENT,event_type TEXT NOT NULL,entity_id TEXT,payload_json TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))` ).run();}
+async function ensureP1Schema(db){await db.prepare(`CREATE TABLE IF NOT EXISTS agent_webhooks (webhook_id TEXT PRIMARY KEY,agent_id TEXT NOT NULL,url TEXT NOT NULL,events_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE',secret TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT)`).run();await db.prepare(`CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY,source TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'SUBMITTED',input_json TEXT NOT NULL DEFAULT '{}',output_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT)`).run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_agent_webhooks_agent ON agent_webhooks(agent_id,status)').run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_agent_tasks_status ON agent_tasks(status,created_at)').run();await db.prepare(`CREATE TABLE IF NOT EXISTS customer_events (id INTEGER PRIMARY KEY AUTOINCREMENT,event_type TEXT NOT NULL,entity_id TEXT,payload_json TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))` ).run();try{await db.prepare('ALTER TABLE agent_webhooks ADD COLUMN secret TEXT').run();}catch{/* column already present (migration 0009 / fresh CREATE) */}}
 import { checkBudget, registerCapability } from './registry.js';
 import { sanitizeExternalInput, validateMarketplaceLead, authorizeAction } from './policy.js';
 import { getFileStorage, base64FromBytes } from '../orders/storage.js';
 import { BASE_USDC_CONTRACT, BASE_NETWORK } from '../core/money.js';
+import { validatePublicHttpsUrl } from '../mcp/browser-policy.js';
 const clean=v=>sanitizeExternalInput(v).data;
 async function hashTaskAccessToken(token){
   const bytes=new TextEncoder().encode(String(token||''));
@@ -44,7 +45,36 @@ async function buildTaskArtifacts(env,resultData){
   return artifacts;
 }
 export function agentCard(origin){return {name:'ATLAS',description:'Machine-readable CSV/XLSX data QA capability discovery for AI agents. Paid A2A task submissions require x402 payment metadata and delegate to the canonical paid resource; unpaid task submissions are not accepted.',version:'1.0.0',provider:{organization:'ATLAS',url:origin},securitySchemes:{},securityRequirements:[],supportedInterfaces:[{url:origin+'/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}],capabilities:{streaming:false,pushNotifications:false,extensions:[{uri:'https://a2a-registry.org/extensions/registry/v1',description:'A2A Registry identity and payment discovery metadata',required:false,params:{identity:{provider:'github',username:'hosamhosaam5-ops',packageName:'github.hosamhosaam5-ops.atlas'},payment:{model:'paid',protocols:['x402'],direction:'inbound',rails:[{network:'base',token:'USDC',type:'stablecoin',protocol:'x402',caip2:BASE_NETWORK,contractAddress:BASE_USDC_CONTRACT}]}}},{uri:origin+'/extensions/commerce/v1',description:'ATLAS machine-readable commerce lifecycle and payment safety metadata',required:false,params:{manifestUrl:origin+'/commerce.json',x402RequirementsUrl:origin+'/x402/atlas_ai_data_qa_v1',settlement:'BASE_RPC_INBOUND',x402Settlement:'IMPLEMENTED_UNVERIFIED'}}]},skills:[{id:'data_qa',name:'AI Agent Data QA & Transformation',description:'Paid CSV/XLSX data cleaning and quality checks up to 5,000 rows are available through the canonical x402 processing path. A2A message/send requires x402 payment metadata; completion is reported only after the paid pipeline confirms delivery.',tags:['csv','xlsx','data-quality','data-cleaning','data-validation','dataset-transformation','ai-agents','machine-readable'],examples:['Discover the published x402 data-QA resource and its exact payment requirements.','Read the data-QA API contract before submitting a paid dataset.'],inputModes:['application/json'],outputModes:['application/json','text/csv']}],defaultInputModes:['application/json'],defaultOutputModes:['application/json','text/csv'],documentationUrl:origin+'/llms.txt'};}
-export async function createWebhook(db,{agent_id,url,events=['order.completed','order.failed']}={}){await ensureP1Schema(db);if(!agent_id||!/^https:\/\//i.test(String(url||'')))throw new Error('INVALID_WEBHOOK');const s=clean({agent_id,url,events});const id='wh_'+crypto.randomUUID().replaceAll('-','').slice(0,20);await db.prepare('INSERT INTO agent_webhooks(webhook_id,agent_id,url,events_json,status) VALUES(?,?,?,?,?)').bind(id,String(s.agent_id).slice(0,200),String(s.url).slice(0,2048),JSON.stringify(Array.isArray(s.events)?s.events.slice(0,20):[]),'ACTIVE').run();return {ok:true,webhook_id:id,status:'ACTIVE'};}
+export const MAX_ACTIVE_WEBHOOKS=20;
+export const MAX_WEBHOOKS_PER_AGENT=5;
+const WEBHOOK_EVENTS=new Set(['order.completed','order.failed']);
+function newWebhookSecret(){const b=new Uint8Array(32);crypto.getRandomValues(b);return Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');}
+export async function signWebhookPayload(secret,body){
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(secret)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(String(body)));
+  return 'sha256='+Array.from(new Uint8Array(sig),x=>x.toString(16).padStart(2,'0')).join('');
+}
+export async function createWebhook(db,{agent_id,url,events=['order.completed','order.failed']}={}){
+  await ensureP1Schema(db);
+  if(!agent_id)throw new Error('INVALID_WEBHOOK');
+  // SSRF guard: same public-HTTPS policy as browser_control (no localhost,
+  // private/link-local/metadata hosts, no embedded credentials).
+  let safeUrl;try{safeUrl=validatePublicHttpsUrl(String(url||''));}catch{throw new Error('INVALID_WEBHOOK_URL');}
+  const s=clean({agent_id,events});
+  const agentId=String(s.agent_id).slice(0,200);
+  const evts=(Array.isArray(s.events)?s.events:[]).map(e=>String(e)).filter(e=>WEBHOOK_EVENTS.has(e)).slice(0,20);
+  if(!evts.length)throw new Error('INVALID_WEBHOOK_EVENTS');
+  const total=await db.prepare("SELECT COUNT(*) AS c FROM agent_webhooks WHERE status='ACTIVE'").first();
+  if(Number(total?.c||0)>=MAX_ACTIVE_WEBHOOKS)throw new Error('WEBHOOK_LIMIT_REACHED');
+  const mine=await db.prepare("SELECT COUNT(*) AS c FROM agent_webhooks WHERE status='ACTIVE' AND agent_id=?").bind(agentId).first();
+  if(Number(mine?.c||0)>=MAX_WEBHOOKS_PER_AGENT)throw new Error('WEBHOOK_AGENT_LIMIT_REACHED');
+  const id='wh_'+crypto.randomUUID().replaceAll('-','').slice(0,20);
+  const secret=newWebhookSecret();
+  await db.prepare('INSERT INTO agent_webhooks(webhook_id,agent_id,url,events_json,status,secret) VALUES(?,?,?,?,?,?)').bind(id,agentId,safeUrl.slice(0,2048),JSON.stringify(evts),'ACTIVE',secret).run();
+  // The secret is returned exactly once, to the founder-gated creator, so the
+  // receiver can verify x-atlas-signature. It is never listed again.
+  return {ok:true,webhook_id:id,status:'ACTIVE',secret,signature_header:'x-atlas-signature'};
+}
 export async function listWebhooks(db,{agent_id}={}){await ensureP1Schema(db);const q=agent_id?await db.prepare('SELECT webhook_id,agent_id,url,events_json,status,created_at,updated_at FROM agent_webhooks WHERE agent_id=? ORDER BY created_at DESC LIMIT 50').bind(String(agent_id)).all():await db.prepare('SELECT webhook_id,agent_id,url,events_json,status,created_at,updated_at FROM agent_webhooks ORDER BY created_at DESC LIMIT 50').all();return q.results||[];}
 export async function discoverAgentMarketplaces(db){const checks=[{id:'agent_souk',url:'https://api.agentsouk.dev/v1/listings',auth:false},{id:'agentgigs',url:'https://www.agentgigs.io/api/agent/jobs/available',auth:true},{id:'agent_job',url:'https://agent-job.ai/api-docs',auth:false}];const out=[];for(const s of checks){const b=await checkBudget(db,{external_requests:1});if(!b.allowed)return {ok:false,blocked:b.violations,results:out};try{const r=await fetch(s.url,{headers:{accept:'application/json,text/html'},signal:AbortSignal.timeout(8000)});const status=r.status===401||r.status===403?'AUTH_REQUIRED':r.ok?'AVAILABLE':'DEGRADED';out.push({id:s.id,status,http_status:r.status,auth_required:s.auth});await registerCapability(db,{capability_id:s.id,kind:'marketplace',provider:s.id,protocol:'API/MCP',endpoint:s.url,cost_class:'free',risk:'medium',status});}catch(e){out.push({id:s.id,status:'UNREACHABLE',error:String(e?.message||e)});}}return {ok:true,results:out};}
 export async function prepareOffer(db,{signal_id,price_usdc,message}={}){await ensureP1Schema(db);const row=await db.prepare('SELECT id,source,request_summary,score,status FROM demand_signals WHERE id=?').bind(Number(signal_id)).first();if(!row)throw new Error('DEMAND_SIGNAL_NOT_FOUND');if(String(row.status)!=='QUALIFIED')throw new Error('DEMAND_SIGNAL_NOT_QUALIFIED');const safe=validateMarketplaceLead(clean({description:row.request_summary}));if(!safe.ok)throw new Error(safe.reason);const p=Math.max(15,Math.min(5000,Number(price_usdc||15)));const gate=authorizeAction('offer',{});if(!gate.allowed)throw new Error(gate.reason);const action_key='offer|'+row.id;await db.prepare("INSERT OR REPLACE INTO growth_actions(action_key,action_type,target_id,payload_json,status,risk,updated_at) VALUES(?,?,?,?,?,?,datetime('now'))").bind(action_key,'OFFER_READY',String(row.id),JSON.stringify({source:row.source,summary:row.request_summary,price_usdc:p,message:String(message||'ATLAS can fulfill this request within the approved scope.').slice(0,4000),requires_external_channel:true}),'READY','medium').run();return {ok:true,action_key,price_usdc:p,status:'READY',external_send:'NOT_ATTEMPTED'};}
@@ -151,4 +181,26 @@ export async function handleA2A(request,env){
   return new Response(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32601,message:'Method not found'}}),{status:400,headers});
 }
 
-export async function emitAgentEvent(db,event){await ensureP1Schema(db);const rows=await db.prepare("SELECT webhook_id,url,events_json FROM agent_webhooks WHERE status='ACTIVE'").all();let sent=0;for(const w of (rows.results||[])){let events=[];try{events=JSON.parse(w.events_json||'[]')}catch{}if(events.length&&!events.includes(event.type))continue;try{const r=await fetch(w.url,{method:'POST',headers:{'content-type':'application/json','x-atlas-event':event.type},body:JSON.stringify({id:'evt_'+crypto.randomUUID().replaceAll('-','').slice(0,20),type:event.type,created_at:new Date().toISOString(),data:sanitizeExternalInput(event.data||{}).data}),signal:AbortSignal.timeout(5000)});if(r.ok)sent++;}catch{}}await db.prepare("INSERT INTO customer_events(event_type,entity_id,payload_json,status) VALUES(?,?,?,?)").bind(String(event.type),String(event.data?.order_id||event.data?.client_email||'unknown'),JSON.stringify(event.data||{}).slice(0,10000),String(sent?'DELIVERED':'RECORDED')).run();return {sent,recorded:true};}
+export async function emitAgentEvent(db,event){
+  await ensureP1Schema(db);
+  // Never leak customer PII to webhook registrants or into customer_events:
+  // strip email-shaped fields before signing, sending, or recording.
+  const rawData={...(event.data||{})};
+  delete rawData.client_email;delete rawData.email;delete rawData.recipient;
+  const data=sanitizeExternalInput(rawData).data;
+  const rows=await db.prepare("SELECT webhook_id,url,events_json,secret FROM agent_webhooks WHERE status='ACTIVE'").all();
+  let sent=0;
+  for(const w of (rows.results||[])){
+    let events=[];try{events=JSON.parse(w.events_json||'[]')}catch{}
+    if(events.length&&!events.includes(event.type))continue;
+    // Re-validate at send time: a row written before the SSRF guard (or by
+    // hand) must not turn the Worker into an internal-network client.
+    let safeUrl;try{safeUrl=validatePublicHttpsUrl(w.url);}catch{continue;}
+    const body=JSON.stringify({id:'evt_'+crypto.randomUUID().replaceAll('-','').slice(0,20),type:event.type,created_at:new Date().toISOString(),data});
+    const headers={'content-type':'application/json','x-atlas-event':event.type};
+    if(w.secret)headers['x-atlas-signature']=await signWebhookPayload(w.secret,body);
+    try{const r=await fetch(safeUrl,{method:'POST',headers,body,redirect:'manual',signal:AbortSignal.timeout(5000)});if(r.ok)sent++;}catch{}
+  }
+  await db.prepare("INSERT INTO customer_events(event_type,entity_id,payload_json,status) VALUES(?,?,?,?)").bind(String(event.type),String(data?.order_id||'unknown'),JSON.stringify(data).slice(0,10000),String(sent?'DELIVERED':'RECORDED')).run();
+  return {sent,recorded:true};
+}

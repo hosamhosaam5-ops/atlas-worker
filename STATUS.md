@@ -1,7 +1,8 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-15 (Wave 1 merged; Wave 1 remainder: local D1
-integration regression test + this status update).
+Last updated: 2026-12-15 (Wave 2 hardening: founder-gated MCP writes,
+body/rate limits, webhook SSRF+HMAC, retention cron, single-use expiring
+quotes, payment confirmations, migration 0009).
 If another document disagrees with this file, this file wins until it is updated.
 
 ## What ATLAS is
@@ -67,9 +68,9 @@ tools cannot dispatch workflows, so this click is the founder's.)
 2. **Payment proof is MOCK only** until the founder decides otherwise.
 3. **Telegram bot is founder-only**, never a customer channel. Non-founder
    senders are rejected before CEO processing (fail closed).
-4. **ChatGPT and Claude have Cloudflare Access to MCP tools.** Founder-gating
-   every MCP write tool remains Wave 2 work; until then, Cloudflare Access
-   policy is part of the security boundary and must stay tight.
+4. **ChatGPT and Claude have Cloudflare Access to MCP tools.** Since Wave 2,
+   every MCP write/execute tool additionally requires the founder OAuth
+   subject in code; Access alone no longer authorizes state changes.
 5. **Refund / retention policy** (standard durations set by Muse, shipped
    in Wave 1 / PR #261):
    - Customer files are deleted **7 days after delivery**.
@@ -101,13 +102,51 @@ tools cannot dispatch workflows, so this click is the founder's.)
 - Evidence culture: FACT / ASSUMPTION / UNKNOWN; only real settlements count
   as revenue evidence.
 
+## Wave 2 hardening (2026-12-15)
+
+- **MCP:** all 20 write/execute tools require the founder OAuth subject
+  (reads stay scope-gated). `write_state` rejects reserved internal keys
+  (`x402_nonce|`, `act|`, `req|`, `ceo|`, `watch|`, `report|`, …) and
+  namespaces writes under `mcp|`; `write_memory` validates category/content
+  and stores `mcp:<category>`. Tool registry extracted to
+  `src/mcp/tools-registry.js` (x402 route + scheduled extraction deferred:
+  static tests pin their source ordering in `src/index.ts`).
+- **HTTP limits:** streaming body caps + content-length pre-reject +
+  best-effort per-IP rate limits on x402/A2A/order/MCP/telegram routes.
+  `PAYMENT-SIGNATURE` presence/format/requirements are checked **before**
+  the dataset is read or parsed; dataset validation still runs before
+  nonce claim/verify/settle.
+- **Webhooks:** SSRF guard (public HTTPS only, re-validated at send time),
+  per-webhook HMAC secret (`x-atlas-signature: sha256=…`, secret returned
+  once at creation), registration caps (20 total / 5 per agent), and
+  `client_email` is never sent to registrants or stored in
+  `customer_events`.
+- **Retention:** daily cron deletes customer file bodies and scrubs
+  email-bearing payloads 7 days after a terminal order state, purges
+  metadata after 12 months, and never touches PENDING/REVIEW_REQUIRED.
+- **Quotes:** expire after 7 days by default (max 90) and are single-use —
+  claimed atomically only after payment is PAID; a consumed/expired quote
+  with confirmed payment routes to REVIEW_REQUIRED, never free delivery.
+- **Payment:** PAID requires ≥2 confirmations (receipt block + 1). A
+  receipt in the latest block is `PENDING_CONFIRMATION` →
+  REVIEW_REQUIRED, not a payment failure. Mock path unaffected.
+- **Schema:** `migrations/` is canonical. Migration
+  `0009_wave2_hardening.sql` captures runtime-only drift (quote/ledger
+  columns, webhook secret, retention marker, runtime-only tables).
+  **Not applied to production D1** — see `docs/migrations-state.md` for the
+  PRAGMA preflight before applying. 0008 stays reserved for PR #192.
+- **Discovery:** `/.well-known/security.txt` and `/sitemap.xml` added;
+  both stay truthful while the paid offer is PAUSED.
+- **Manual founder steps** (environment protection, branch protection,
+  workflow reduction): `docs/manual-github-hardening.md`. Workflow files
+  were not touched; the failure-alert workflow + secrets remain postponed
+  to the end of Waves 1–3.
+
 ## Known gaps (tracked, not hidden)
 
-- MCP write tools are not all founder-gated in code yet (Wave 2).
-- No rate limit / body-size gate before XLSX parsing on the main path (Wave 2).
-- Customer files are currently retained indefinitely in D1; the 7-day
-  deletion policy above needs its cleanup cron (Wave 2).
-- Four parallel DDL sources for the database schema can drift (Wave 2).
+- Wave 2 is merged ≠ deployed: production still runs the pre-Wave-1 build
+  until the founder triggers deploy (see Deploy above), and migration 0009
+  is not applied to production D1 yet (runtime DDL is the safety net).
 - GitHub failure alerts need the `TELEGRAM_BOT_TOKEN` and `FOUNDER_CHAT_ID`
   repository secrets to actually send; without them the alert workflow
   no-ops with a notice.

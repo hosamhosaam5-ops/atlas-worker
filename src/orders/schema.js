@@ -41,7 +41,7 @@ const M4_LEDGER_COLUMNS = [
   ['file_name', 'TEXT'], ['file_ext', 'TEXT'], ['rows_in', 'INTEGER'], ['rows_out', 'INTEGER'],
   ['delivery_channel', 'TEXT'], ['delivery_status', 'TEXT'], ['product_id', 'TEXT'],
   ['settlement_mode', "TEXT NOT NULL DEFAULT 'MOCK' CHECK (settlement_mode IN ('REAL','TESTNET','SIMULATION','MOCK'))"],
-  ['chain_id', 'TEXT'],
+  ['chain_id', 'TEXT'], ['files_purged_at', 'TEXT'],
 ];
 
 export async function ensureOrderSchema(db) {
@@ -60,7 +60,7 @@ export async function ensureOrderSchema(db) {
   };
   await execSql(`CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL, file_kind TEXT NOT NULL, file_name TEXT NOT NULL, content_base64 TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(order_id,file_kind))`);
   await execSql(`CREATE TABLE IF NOT EXISTS delivery_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, dedupe_key TEXT NOT NULL UNIQUE, order_id TEXT NOT NULL, channel TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT, body TEXT, attachment_names TEXT, status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, provider_message_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)`);
-  await execSql(`CREATE TABLE IF NOT EXISTS order_quotes (quote_id INTEGER PRIMARY KEY AUTOINCREMENT, client_email TEXT NOT NULL, agreed_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE', note TEXT, product_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  await execSql(`CREATE TABLE IF NOT EXISTS order_quotes (quote_id INTEGER PRIMARY KEY AUTOINCREMENT, client_email TEXT NOT NULL, agreed_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE', note TEXT, product_id TEXT, expires_at TEXT, consumed_at TEXT, consumed_by_order_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   const pragma = db.prepare('PRAGMA table_info(order_ledger)');
   const results = await pragmaRows(pragma);
   const have = new Set(results.map(r => r.name));
@@ -118,12 +118,18 @@ export async function ensureOrderSchema(db) {
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     note TEXT,
     product_id TEXT,
+    expires_at TEXT,
+    consumed_at TEXT,
+    consumed_by_order_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   const quotePragma = db.prepare('PRAGMA table_info(order_quotes)');
   const quoteCols = await pragmaRows(quotePragma);
   const quoteHave = new Set(quoteCols.map(c => c.name));
   if (!quoteHave.has('product_id')) await db.prepare('ALTER TABLE order_quotes ADD COLUMN product_id TEXT').bind().run();
+  if (!quoteHave.has('expires_at')) await db.prepare('ALTER TABLE order_quotes ADD COLUMN expires_at TEXT').bind().run();
+  if (!quoteHave.has('consumed_at')) await db.prepare('ALTER TABLE order_quotes ADD COLUMN consumed_at TEXT').bind().run();
+  if (!quoteHave.has('consumed_by_order_id')) await db.prepare('ALTER TABLE order_quotes ADD COLUMN consumed_by_order_id TEXT').bind().run();
 
   const ledgerPragmaAfter = db.prepare('PRAGMA table_xinfo(order_ledger)');
   const ledgerColsAfter = await pragmaRows(ledgerPragmaAfter);

@@ -133,3 +133,34 @@ A read-only D1 query after deployment found four per-source scan metric rows. Th
 - Last verified demand baseline remains 23 `STALE_UNVERIFIED` signals, 0 qualified signals, and 0 new accepted items. No source, scoring rule, original-source verification requirement, or 30-day age limit has changed.
 
 No Time Travel restore was performed.
+
+## 0009 — Wave 2 hardening + drift capture
+
+**Status: IN REPO, NOT APPLIED TO PRODUCTION**
+
+- **Migration file:** `migrations/0009_wave2_hardening.sql`
+- **Why 0009:** 0008 is reserved by open PR #192 (per-scan circuit-breaker
+  observability). Do not renumber after applying anywhere.
+- **Canonical source:** from Wave 2, `migrations/` is the schema source of
+  truth. Root `schema*.sql` files are legacy snapshots kept in sync only
+  for local tests; runtime `ensure*Schema` DDL remains as an idempotent
+  safety net and is aligned with the migrations.
+- **Drift captured:** `order_quotes.product_id` (runtime-only),
+  `order_ledger.product_id/settlement_mode/chain_id/settlement_integrity`
+  (runtime-only), `bridge_audit.caller_ip/user_agent/chat_id` (schema-m6
+  only), and runtime-only tables `source_health`,
+  `browser_control_quota`, `browser_control_sessions`, `smtp_test_runs`,
+  `telegram_test_runs`.
+- **New in Wave 2:** `order_quotes.expires_at/consumed_at/
+  consumed_by_order_id` (+ legacy ACTIVE rows get +7 days),
+  `agent_webhooks.secret`, `order_ledger.files_purged_at`.
+- **Before applying to production:** production D1 may already carry some
+  columns from runtime DDL, and `ALTER TABLE ADD COLUMN` fails on a
+  duplicate. Run a read-only preflight first
+  (`PRAGMA table_info(order_quotes); PRAGMA table_xinfo(order_ledger);
+  PRAGMA table_info(agent_webhooks); PRAGMA table_info(bridge_audit);`),
+  skip statements whose column already exists, capture a Time Travel
+  bookmark in the same run, and verify `/health` afterwards — the same
+  controls used for 0006. Wave 2 itself ran nothing against production D1.
+- **Local proof:** `test/wave2-hardening.test.mjs` applies the full chain
+  0000→0007+0009 on a fresh SQLite database and asserts the columns/tables.

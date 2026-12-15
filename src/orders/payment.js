@@ -15,6 +15,7 @@ export const WALLET = ATLAS_PAY_TO_WALLET;
 export const USDC_CONTRACT = BASE_USDC_CONTRACT;
 export { USDC_DECIMALS, BASE_NETWORK };
 export const BASE_RPC_URL_DEFAULT = 'https://mainnet.base.org';
+export const REQUIRED_CONFIRMATIONS = 2;
 const TRANSFER_TOPIC0 = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 
 function walletTopic(wallet) {
@@ -25,6 +26,7 @@ function walletTopic(wallet) {
 function mockReceipt({ to = WALLET, amountUsdc = 1, contract = USDC_CONTRACT, status = '0x1' } = {}) {
   return {
     status,
+    blockNumber: '0x64',
     logs: [{
       address: contract,
       topics: [TRANSFER_TOPIC0, '0x' + '0'.repeat(64), walletTopic(to)],
@@ -45,6 +47,7 @@ const MOCK_SCENARIOS = {
   wrong_tx_hash: () => ({ result: { ...mockReceipt(), transactionHash: '0x' + 'cd'.repeat(32) } }),
   wrong_chain: () => ({ result: mockReceipt() }),
   rpc_error: () => ({ error: { message: 'rate limit exceeded' } }),
+  pending_confirmation: (env) => ({ result: mockReceipt({ to: env.ATLAS_WALLET_ADDRESS || WALLET, amountUsdc: Number(env.PAYMENT_MOCK_AMOUNT_USDC || 1) }) }),
   uppercase: () => ({
     result: {
       status: '0x1',
@@ -69,7 +72,8 @@ export async function fetchReceipt(env, txHash) {
     if (fixture.result && typeof fixture.result === 'object' && !Array.isArray(fixture.result)) {
       fixture.result = { ...fixture.result, transactionHash: fixture.result.transactionHash || txHash };
     }
-    return { ...fixture, chainId: scenario === 'wrong_chain' ? '0x14a34' : '0x2105' };
+    // Mock chain head is well past the mock receipt block: confirmations pass.
+    return { ...fixture, chainId: scenario === 'wrong_chain' ? '0x14a34' : '0x2105', currentBlock: scenario === 'pending_confirmation' ? '0x64' : '0x6e' };
   }
   if (provider === 'BASE_RPC') {
     // Production path (not used in M4; no real RPC calls locally).
@@ -77,6 +81,7 @@ export async function fetchReceipt(env, txHash) {
     const chainRes = await fetch(rpcUrl, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+      signal: AbortSignal.timeout(10000),
     });
     const chainJson = await chainRes.json();
     if (!chainRes.ok || chainJson.error || typeof chainJson.result !== 'string') {
@@ -88,9 +93,22 @@ export async function fetchReceipt(env, txHash) {
     const res = await fetch(rpcUrl, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'eth_getTransactionReceipt', params: [txHash] }),
+      signal: AbortSignal.timeout(10000),
     });
     const receiptJson = await res.json();
-    return { ...receiptJson, chainId: chainJson.result };
+    // Confirmation depth: read the chain head so evaluatePaymentSafe can
+    // require the receipt block to be buried, not just present.
+    let currentBlock = null;
+    try {
+      const headRes = await fetch(rpcUrl, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'eth_blockNumber', params: [] }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const headJson = await headRes.json();
+      if (headRes.ok && typeof headJson.result === 'string') currentBlock = headJson.result;
+    } catch { currentBlock = null; }
+    return { ...receiptJson, chainId: chainJson.result, currentBlock };
   }
   throw new Error('unknown PAYMENT_PROVIDER: ' + provider);
 }
@@ -173,6 +191,24 @@ export function evaluatePaymentSafe(receiptResponse, meta, expectedTxHash = null
   }
   if (r && (typeof r !== 'object' || typeof r.status !== 'string' || !r.status.startsWith('0x'))) {
     return { ...meta, payment_status: 'INVALID_RECEIPT', amount_paid: 0, payment_detail: 'receipt shape invalid' };
+  }
+  // Confirmation depth (Wave 2): require >=2 confirmations counting the
+  // receipt block itself (head >= receiptBlock + 1) before PAID. A receipt
+  // in the latest block can still be reorged away on Base. Pending is NOT a
+  // payment failure: callers route PENDING_CONFIRMATION to REVIEW_REQUIRED
+  // so the paid tx is preserved for reconciliation, never rejected/burned.
+  // Only enforced when both block numbers are present (mock fixtures and
+  // legacy callers without a head read keep the old behavior).
+  if (r && r.status === '0x1' && typeof r.blockNumber === 'string' && typeof response.currentBlock === 'string') {
+    let receiptBlock = null, headBlock = null;
+    try { receiptBlock = BigInt(r.blockNumber); headBlock = BigInt(response.currentBlock); } catch { /* malformed hex */ }
+    if (receiptBlock === null || headBlock === null) {
+      return { ...meta, payment_status: 'INVALID_RECEIPT', amount_paid: 0, payment_detail: 'receipt/head block number malformed' };
+    }
+    const confirmations = headBlock - receiptBlock + 1n;
+    if (confirmations < BigInt(REQUIRED_CONFIRMATIONS)) {
+      return { ...meta, payment_status: 'PENDING_CONFIRMATION', amount_paid: 0, confirmations: Number(confirmations), payment_detail: 'awaiting confirmations: ' + confirmations.toString() + '/' + REQUIRED_CONFIRMATIONS };
+    }
   }
   return evaluatePayment(response, meta);
 }
