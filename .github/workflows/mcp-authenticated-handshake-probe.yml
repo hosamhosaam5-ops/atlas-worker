@@ -1,0 +1,32 @@
+# MANUAL COPY — Muse's GitHub tools cannot push .github/workflows/** (403).
+# Founder: commit this file to .github/workflows/mcp-authenticated-handshake-probe.yml
+# on main, then (optionally) set ONE of the secrets ATLAS_MCP_ACCESS_TOKEN /
+# MCP_ACCESS_TOKEN / MCP_BEARER_TOKEN. Without a secret the probe exits 0
+# gracefully. It never prints the token. See docs/mcp-handshake-probe.md.
+name: MCP authenticated handshake probe
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mcp-authenticated-handshake-probe.yml"
+      - "scripts/mcp-handshake-probe.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  authenticated-readonly-handshake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ATLAS_MCP_ACCESS_TOKEN: ${{ secrets.ATLAS_MCP_ACCESS_TOKEN }}
+      MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
+      MCP_BEARER_TOKEN: ${{ secrets.MCP_BEARER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - name: Run opt-in authenticated MCP handshake probe (read-only)
+        run: npm run probe:mcp
