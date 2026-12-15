@@ -23,7 +23,7 @@ or anywhere in source — names only. For what is live/paused/mock today, see
 | `TELEGRAM_PROVIDER` | `LIVE` in production (founder channel only); `MOCK` in tests | `LIVE` | `TELEGRAM_BOT_TOKEN` |
 | `EMAIL_PROVIDER` | `MOCK` | `RESEND` | `RESEND_API_KEY`, `EMAIL_FROM` |
 | `PAYMENT_PROVIDER` | `BASE_RPC` in production config, but payment proof stays MOCK-only until the founder decides otherwise (see STATUS.md) | `BASE_RPC` | none (public RPC) |
-| `FILE_STORAGE` | `LOCAL` | `R2` | R2 bucket binding |
+| `FILE_STORAGE` | `LOCAL` | `R2` | `FILES_R2` R2 bucket binding (see commented block in wrangler.toml; bucket not created yet) |
 | `DATAPOINT_PROVIDER` | `MOCK` | `LIVE` | none (public endpoint) |
 | `BOUNTYBOOK_PROVIDER` | `MOCK` | `LIVE` | none (session token at runtime) |
 | `BOUNTYBOOK_LIVE_VERIFIED` | unset | `1` only after real nonce/signature smoke verification | no secret; explicit founder readiness gate |
@@ -43,7 +43,8 @@ or anywhere in source — names only. For what is live/paused/mock today, see
 | `TELEGRAM_TIMEOUT_MS` | `15000` | telegram provider timeout |
 | `BASE_RPC_URL` | `https://mainnet.base.org` | Base RPC override (read-only) |
 | `PROCESS_SYNC` | unset | LOCAL ONLY: run CEO pipeline inline for tests. NEVER set in production. |
-| `R2` | binding | file storage backend when FILE_STORAGE=R2 |
+| `FILES_R2` | binding (not yet enabled) | R2 customer-file storage; D1 fallback when unbound. SHA-256 is stored either way |
+| `DEMAND_WINDOW_STARTED_AT` | unset | optional config override for the 14-day demand window start; unset = window state table decides (not started while paused) |
 
 ## PINNED IN CODE (not env — changing requires a founder decision)
 

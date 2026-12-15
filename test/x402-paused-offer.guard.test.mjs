@@ -25,7 +25,7 @@ test('x402 route rejects missing wallet before constructing payment requirements
   assert.match(route, /X402_WALLET_NOT_CONFIGURED/);
   assert.match(route, /return json\(\{ ok: false, error: "X402_WALLET_NOT_CONFIGURED" \}, 503\)/);
   assert.match(route, /String\(product\.status\) !== "ACTIVE"/);
-  assert.match(route, /Number\(product\.price_usdc\) !== 15/);
+  assert.match(route, /Number\(product\.price_usdc\) !== STANDARD_TIER\.price_usdc/); // Wave 3: price from src/core/offer.js
   assert.match(route, /X402_PRODUCT_NOT_READY/);
   assert.match(route, /getPaidOfferReadinessError/);
   assert.match(route, /X402_OFFER_NOT_READY/);

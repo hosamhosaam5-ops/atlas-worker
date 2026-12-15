@@ -2,6 +2,7 @@
 import { checkBudget } from './registry.js';
 import { sanitizeExternalInput } from './policy.js';
 import { scanAgentDemand, prepareGrowthActions } from './engine.js';
+import { OFFER_PRODUCT_ID, publicOfferSummary } from '../core/offer.js';
 
 async function ensureP2Schema(db){
   await db.prepare(`CREATE TABLE IF NOT EXISTS growth_runs (
@@ -39,7 +40,8 @@ export async function buildCatalog(db,origin){
     schema_version:'atlas.catalog.v1',
     provider:'ATLAS',
     audience:'AI agents and agent systems',
-    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',x402:origin+'/x402/atlas_ai_data_qa_v1'},
+    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',x402:origin+'/x402/'+OFFER_PRODUCT_ID},
+    offer:publicOfferSummary({active:products.some(p=>p.product_id===OFFER_PRODUCT_ID),origin}),
     products:products.map(p=>({
       id:p.product_id,name:p.name,description:p.description,unit:p.unit,price_usdc:p.price_usdc,
       pricing_mode:p.pricing_mode,status:p.status,version:p.version,
@@ -61,13 +63,18 @@ export async function ensureGrowthAssets(db,origin){
     '- A2A: '+origin+'/a2a',
     '- MCP: '+origin+'/mcp',
     '- Catalog: '+origin+'/catalog.json',
-    '- x402 payment requirements: '+origin+'/x402/atlas_ai_data_qa_v1',
+    '- x402 payment requirements: '+origin+'/x402/'+OFFER_PRODUCT_ID,
+    '- Human offer page: '+origin+'/offer',
+    '- Support/refunds: '+origin+'/support',
     '',
     '## Commercial rule',
     'Only active products and verified payment requirements are authoritative. Founder quote is required where pricing mode is FOUNDER_QUOTE.',
     '',
     '## Current product',
-    ...catalog.products.map(p=>'- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description)
+    ...catalog.products.map(p=>'- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description),
+    '',
+    '## Official offer tiers (one engine, price scales with rows)',
+    ...catalog.offer.tiers.map(t=>'- '+t.id+': '+t.price_usdc+' USDC, up to '+t.max_rows+' rows'+(t.per_customer_limit?' (one per customer)':''))
   ].join('\n');
   const assets=[
     ['catalog','catalog.json','ATLAS machine-readable service catalog',JSON.stringify(catalog,null,2)],

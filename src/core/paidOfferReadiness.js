@@ -9,7 +9,7 @@ export function getPaidOfferReadinessError(env) {
   const storageProvider = String(env?.FILE_STORAGE || "LOCAL").trim().toUpperCase();
   if (!["LOCAL", "R2"].includes(storageProvider)) return "PAID_STORAGE_PROVIDER_NOT_READY";
   if (storageProvider === "LOCAL" && !env?.DB) return "PAID_STORAGE_PROVIDER_NOT_READY";
-  if (storageProvider === "R2" && !env?.R2) return "PAID_STORAGE_PROVIDER_NOT_READY";
+  if (storageProvider === "R2" && !(env?.FILES_R2 || env?.R2)) return "PAID_STORAGE_PROVIDER_NOT_READY";
 
   const deliveryProvider = String(env?.DELIVERY_PROVIDER || "EMAIL").trim().toUpperCase();
   if (deliveryProvider === "A2A") {

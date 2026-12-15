@@ -2,6 +2,11 @@
 // The handler stays in index.ts; this module owns the advertised tool list,
 // the per-tool OAuth scope, and which tools are founder-gated.
 //
+// Wave 3: run_commercial_integration was REMOVED from this registry. The
+// commercial test harness (src/commercial/testHarness.js) is a test-only
+// tool and must not be reachable from production MCP routes; tests import
+// it directly. Do not re-register it here.
+//
 // Founder gating (Wave 2): every write (mcp:write) and execute
 // (mcp:execute) tool requires the founder OAuth subject, on top of its
 // scope. ChatGPT/Claude reach MCP through Cloudflare Access, but Access
@@ -42,7 +47,6 @@ export const MCP_TOOLS = [
    {name:"commerce_snapshot",description:"Read agent commerce session stages and verified trust metrics.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
    {name:"create_commerce_session",description:"Start an inbound agent commerce session at DISCOVER. No payment or outbound action occurs.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{agent_id:{type:"string"},product_id:{type:"string"}},additionalProperties:false}},
    {name:"advance_commerce_session",description:"Advance one bounded commerce lifecycle stage. This records state only and never sends funds.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{session_id:{type:"string"},stage:{type:"string"},quote_id:{type:["integer","null"]},payment_ref:{type:["string","null"]},order_id:{type:["string","null"]}},required:["session_id","stage"],additionalProperties:false}},
-   {name:"run_commercial_integration",description:"Run a real D1-backed order/quote/payment-gate/QA/delivery/idempotency/recovery integration suite using only MOCK payment and email adapters. Defaults to the active commercial catalog product when product_id is omitted; an explicit product_id may target another ACTIVE product.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{product_id:{type:"string"}},additionalProperties:false}},
    {name:"replay_pending_events",description:"Explicitly replay one durably logged Telegram event stuck in PENDING. Atomic claim; no payment execution is performed by this tool itself.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{event_id:{type:"integer",minimum:1}},required:["event_id"],additionalProperties:false}},
    {name:"execute_ceo",description:"Execute an ATLAS CEO request through the authenticated production bridge.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{founder_message:{type:"string",minLength:1,maxLength:20000},message_id:{type:"integer"}},required:["founder_message","message_id"],additionalProperties:false}},
    {name:"browser_control",description:"Founder-only bounded browser control using Cloudflare Browser Run. Navigate, click, fill forms, press keys, select options, wait briefly, and inspect the current page. Three short launches per UTC day; HTTPS public sites only.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{url:{type:"string",format:"uri"},actions:{type:"array",maxItems:6,items:{type:"object",properties:{type:{type:"string",enum:["navigate","click","fill","press","select","wait","inspect"]},url:{type:"string"},selector:{type:"string"},value:{type:"string"},key:{type:"string"},ms:{type:"integer",minimum:0,maximum:3000}},required:["type"],additionalProperties:false}}},required:["url"],additionalProperties:false}}
@@ -54,7 +58,7 @@ export const REQUIRED_SCOPE_BY_TOOL = {
     list_products:"mcp:read",list_financial_approvals:"mcp:read",
     write_state:"mcp:write",write_memory:"mcp:write",upsert_product:"mcp:write",create_quote:"mcp:write",
     request_financial_approval:"mcp:write",decide_financial_approval:"mcp:write",
-    run_commercial_integration:"mcp:execute",discover_agent_marketplaces:"mcp:execute",prepare_offer:"mcp:execute",negotiate_offer:"mcp:execute",product_intelligence:"mcp:read",create_agent_webhook:"mcp:write",list_agent_webhooks:"mcp:read",growth_snapshot:"mcp:read",run_growth_cycle:"mcp:execute",replay_pending_events:"mcp:execute",execute_ceo:"mcp:execute",browser_control:"mcp:execute"
+    discover_agent_marketplaces:"mcp:execute",prepare_offer:"mcp:execute",negotiate_offer:"mcp:execute",product_intelligence:"mcp:read",create_agent_webhook:"mcp:write",list_agent_webhooks:"mcp:read",growth_snapshot:"mcp:read",run_growth_cycle:"mcp:execute",replay_pending_events:"mcp:execute",execute_ceo:"mcp:execute",browser_control:"mcp:execute"
   };
 
 // Derived from the scope map so a new write/execute tool is founder-gated

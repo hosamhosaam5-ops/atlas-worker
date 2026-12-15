@@ -44,6 +44,7 @@ test('audit.exports: no unused exported symbol (dead code)', () => {
     'applyMigrations', 'importRows', 'checksumRows',            // migration tooling (item 6)
     'mapPaymentStatus', 'classifyError', 'isErrorCode',         // shared taxonomy API
     'USDC_DECIMALS', 'BASE_NETWORK', 'BASE_RPC_URL_DEFAULT',    // pinned payment config constants
+    'runCommercialIntegration', // Wave 3: test-only harness, deliberately unreachable from prod routes/MCP; tests import it directly
   ]);
   const unused = [];
   for (const [f, name] of exported) {

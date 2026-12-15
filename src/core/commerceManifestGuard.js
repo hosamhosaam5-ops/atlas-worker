@@ -1,7 +1,10 @@
-// The only currently approved paid offer has a fixed product ID and price.
+// The only currently approved paid offer has a fixed product ID and price
+// (the standard tier of the one official offer, src/core/offer.js).
 // Do not advertise arbitrary caller-supplied values as if they were an active offer.
-const APPROVED_PRODUCT_ID = "atlas_ai_data_qa_v1";
-const APPROVED_PRICE_USDC = 15;
+import { OFFER_PRODUCT_ID, STANDARD_TIER } from './offer.js';
+
+const APPROVED_PRODUCT_ID = OFFER_PRODUCT_ID;
+const APPROVED_PRICE_USDC = STANDARD_TIER.price_usdc;
 
 export function normalizeActiveCommerceManifestRequest(args = {}) {
   const product_id = args.product_id === undefined
