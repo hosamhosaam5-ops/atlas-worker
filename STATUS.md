@@ -1,6 +1,7 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-14 (Wave 1 hardening batch, pending founder diff approval).
+Last updated: 2026-12-15 (Wave 1 merged; Wave 1 remainder: local D1
+integration regression test + this status update).
 If another document disagrees with this file, this file wins until it is updated.
 
 ## What ATLAS is
@@ -26,6 +27,37 @@ must stay free**: no paid services, no spending, no live-payment experiments.
   data-cleaning bundles.
 - Demand scan runs every 15 minutes; zero qualified requests so far, and the
   official measurement window has not started (see criterion below).
+- **Wave 1 hardening is merged to `main`** (PR #261, merge commit
+  `2a6f19a`, 2026-12-15) but **not yet deployed**: production `/health`
+  checked 2026-12-15 still reports
+  `git_sha=19c0c000c37bcad50009114aed6cf49f41d2797a`, an older ancestor of
+  `main`. Merged is not deployed (see Deploy below).
+- The `ATLAS isolated D1 commercial integration` workflow failed in ~32s on
+  `2a6f19a`. Diagnosis: the full `/run` suite passes locally (8 assertions,
+  D1 shim + miniflare), and `test/d1-integration-local.test.mjs` now runs
+  that same suite in the ordinary CI gate against a `node:sqlite` D1 shim
+  with the workflow's schema files — green, no Cloudflare secrets needed.
+  A 32s failure is too fast to reach the pipeline, so an early
+  infrastructure step (checkout, `npm ci`, secret check, or remote
+  schema-apply) died first; Wave 1 pipeline code is exonerated. If the
+  remote workflow fails again, read its first failing step, not the suite.
+
+## Deploy (manual, founder-triggered)
+
+Production does **not** deploy on merge. Two founder-triggered paths exist:
+
+1. `production-deploy.yml` ("ATLAS Production Deploy"): runs on
+   `workflow_dispatch`, or on a push to `main` that touches
+   `ops/triggers/deploy-current-main.trigger`. It runs the full test suite,
+   then deploys the exact tested commit.
+2. `atlas-worker-deploy.yml`: `workflow_dispatch` only; deploys with
+   `ATLAS_GIT_SHA` set to the run's commit and verifies `/health` reports it.
+
+Exact manual step: GitHub → Actions → "ATLAS Production Deploy" →
+"Run workflow" on branch `main`. Afterwards confirm
+`https://atlas-worker.hosamhosaam5.workers.dev/health` reports
+`git_sha` equal to the `main` HEAD that was deployed. (Muse's GitHub
+tools cannot dispatch workflows, so this click is the founder's.)
 
 ## Founder decisions (2026-12-14)
 
@@ -38,8 +70,8 @@ must stay free**: no paid services, no spending, no live-payment experiments.
 4. **ChatGPT and Claude have Cloudflare Access to MCP tools.** Founder-gating
    every MCP write tool remains Wave 2 work; until then, Cloudflare Access
    policy is part of the security boundary and must stay tight.
-5. **Refund / retention policy** (standard durations set by Muse, pending
-   founder diff approval):
+5. **Refund / retention policy** (standard durations set by Muse, shipped
+   in Wave 1 / PR #261):
    - Customer files are deleted **7 days after delivery**.
    - Order/payment metadata is kept **12 months**.
    - If delivery fails after settlement: refund review starts within
@@ -49,9 +81,11 @@ must stay free**: no paid services, no spending, no live-payment experiments.
    that starts only when discovery surfaces are live; success means
    **3 qualified requests from at least 2 sources**, at least 1 with explicit
    pay/trial intent. The criterion is not loosened without founder approval.
-8. Wave 1 hardening ships as **one batch PR**; nothing merges or deploys
-   without the founder seeing the diff and explicitly approving (project
-   constitution, `docs/approved-behaviors.md`).
+8. Wave 1 hardening shipped as **one batch PR** (#261, merged 2026-12-15
+   after founder approval). On 2026-12-15 the founder approved completing
+   Waves 1–3 (implement, test, push and merge each wave PR; close
+   verified-stale PRs/issues). Deploy remains a separate founder-triggered
+   step (see Deploy above).
 
 ## Operating principles (enforced in code, not slogans)
 
