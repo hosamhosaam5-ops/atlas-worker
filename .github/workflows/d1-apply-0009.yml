@@ -1,0 +1,145 @@
+# MANUAL COPY — Muse's GitHub tools cannot push .github/workflows/** (403).
+# Founder: commit this file to .github/workflows/d1-apply-0009.yml on main,
+# then run it manually (Actions -> "ATLAS D1 apply migration 0009" -> Run
+# workflow). Run AFTER d1-apply-0008 and BEFORE d1-apply-0010.
+# It applies ONLY migrations/0009_wave2_hardening.sql after a read-only
+# preflight. ALTER TABLE ADD COLUMN is NOT idempotent and production may
+# already carry some columns from runtime DDL (docs/migrations-state.md),
+# so preflight aborts if every target column already exists (already
+# applied) and otherwise filters out only the ALTER statements whose
+# column is already present. CREATE ... IF NOT EXISTS and the legacy-quote
+# UPDATE (WHERE expires_at IS NULL) are safe to re-run.
+name: ATLAS D1 apply migration 0009
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-d1-apply-0009
+  cancel-in-progress: false
+
+jobs:
+  apply-0009:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Read-only preflight and build filtered apply file
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for table in order_quotes order_ledger agent_webhooks bridge_audit; do
+            npx --no-install wrangler d1 execute atlas_db --remote \
+              --command "PRAGMA table_xinfo($table);" --json > "/tmp/pragma-$table.json"
+          done
+          python3 - <<'PY'
+          import json, re, sqlite3, sys
+
+          TARGETS = {
+              "order_quotes": ["product_id", "expires_at", "consumed_at", "consumed_by_order_id"],
+              "order_ledger": ["product_id", "settlement_mode", "chain_id", "files_purged_at", "settlement_integrity"],
+              "agent_webhooks": ["secret"],
+              "bridge_audit": ["caller_ip", "user_agent", "chat_id"],
+          }
+          present = {}
+          for table, cols in TARGETS.items():
+              rows = json.load(open(f"/tmp/pragma-{table}.json"))
+              names = {r["name"] for block in rows for r in block.get("results", [])}
+              if not names:
+                  sys.exit(f"::error::table {table} not found or empty PRAGMA — unexpected schema, aborting.")
+              present[table] = [c for c in cols if c in names]
+          total = sum(len(v) for v in TARGETS.values())
+          have = sum(len(v) for v in present.values())
+          print(f"Preflight: {have}/{total} target columns already present: {present}")
+          if have == total:
+              sys.exit("::error::all 0009 columns already exist — 0009 already applied; aborting.")
+
+          sql = open("migrations/0009_wave2_hardening.sql").read()
+          statements, buf = [], ""
+          for line in sql.splitlines(keepends=True):
+              buf += line
+              if sqlite3.complete_statement(buf):
+                  statements.append(buf)
+                  buf = ""
+          if buf.strip():
+              statements.append(buf)
+          kept, skipped = [], []
+          for stmt in statements:
+              m = re.search(r"ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)", stmt, re.I)
+              if m and m.group(2) in present.get(m.group(1), []):
+                  skipped.append(f"{m.group(1)}.{m.group(2)}")
+                  continue
+              kept.append(stmt)
+          open("/tmp/apply-0009.sql", "w").write("".join(kept))
+          print(f"Filtered apply file: {len(kept)} statements kept, skipped existing: {skipped}")
+          PY
+          test -s /tmp/apply-0009.sql
+      - name: Capture Time Travel bookmark before write
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 time-travel info atlas_db --json | tee /tmp/bookmark-0009.json
+          echo "Bookmark captured above; restore point for this run."
+      - name: Execute filtered migrations/0009_wave2_hardening.sql only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Source SQL SHA-256: $(sha256sum migrations/0009_wave2_hardening.sql | cut -d ' ' -f1)"
+          echo "Filtered SQL SHA-256: $(sha256sum /tmp/apply-0009.sql | cut -d ' ' -f1)"
+          npx --no-install wrangler d1 execute atlas_db --remote --file=/tmp/apply-0009.sql
+      - name: Verify all 0009 columns and tables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for table in order_quotes order_ledger agent_webhooks bridge_audit; do
+            npx --no-install wrangler d1 execute atlas_db --remote \
+              --command "PRAGMA table_xinfo($table);" --json > "/tmp/post-$table.json"
+          done
+          npx --no-install wrangler d1 execute atlas_db --remote \
+            --command "SELECT name FROM sqlite_master WHERE type IN ('table','index');" --json > /tmp/post-objects.json
+          python3 - <<'PY'
+          import json, sys
+          TARGETS = {
+              "order_quotes": ["product_id", "expires_at", "consumed_at", "consumed_by_order_id"],
+              "order_ledger": ["product_id", "settlement_mode", "chain_id", "files_purged_at", "settlement_integrity"],
+              "agent_webhooks": ["secret"],
+              "bridge_audit": ["caller_ip", "user_agent", "chat_id"],
+          }
+          missing = []
+          for table, cols in TARGETS.items():
+              rows = json.load(open(f"/tmp/post-{table}.json"))
+              names = {r["name"] for block in rows for r in block.get("results", [])}
+              missing += [f"{table}.{c}" for c in cols if c not in names]
+          rows = json.load(open("/tmp/post-objects.json"))
+          objects = {r["name"] for block in rows for r in block.get("results", [])}
+          for obj in ["source_health", "browser_control_quota", "browser_control_sessions",
+                      "smtp_test_runs", "telegram_test_runs", "idx_order_quotes_product"]:
+              if obj not in objects:
+                  missing.append(obj)
+          if missing:
+              sys.exit(f"::error::missing after apply: {missing}")
+          print("Postflight OK: all 0009 columns, tables and index present.")
+          PY
+      - name: Verify production health responds
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 20 https://atlas-worker.hosamhosaam5.workers.dev/health
+          echo
