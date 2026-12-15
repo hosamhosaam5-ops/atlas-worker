@@ -8,3 +8,5 @@ Production rollout for the AgentJob inclusive 60-second gate boundary fix and dy
 Production rollout for PR #190: deploy merged main with the Cloudflare internal _cf_* D1 inventory exclusion. The deployment workflow must pass the full test suite and verify /health git_sha exactly equals this commit. The same main commit also activates the separately allowlisted 0007 workflow; it must wait for that deployed SHA and a fresh eligible COMPLETED cycle before capturing a same-run bookmark and executing only migrations/0007_demand_query_indexes.sql.
 
 CEO launch deploy 2026-12-16: deploy merged main (PR #269 tiered x402 QA + ATLAS Verify) after full test suite; migrations 0011/0012 already applied to production D1 and products activated by CEO. Verify /health git_sha equals GITHUB_SHA.
+
+CEO deploy retry 2026-12-16: clean-v1 trigger marker corrected to approved RUN state.
