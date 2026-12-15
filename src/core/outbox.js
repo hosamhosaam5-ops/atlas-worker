@@ -1,4 +1,8 @@
-// M5 UNIFIED OUTBOX — single delivery engine for ALL channels (telegram + email).
+// M5 UNIFIED OUTBOX — single delivery engine for external sends (email)
+// plus durable log-only records (channel 'log': alerts and CEO replies).
+// Telegram was removed 2026-12-15 (founder order); alerts are recorded
+// durably and surface via health/status/MCP read tools and Muse chat —
+// they are never sent externally and never marked SENT.
 // One ruleset, one table (delivery_outbox), one taxonomy for every send:
 //   PENDING -> SENDING -> SENT | FAILED
 //   * Concurrent claim safety: UNIQUE(dedupe_key) at DB level + atomic conditional transition
@@ -20,55 +24,6 @@
 // the outbox row.
 
 import { getFileStorage } from '../orders/storage.js';
-
-// ---------- M5 Telegram Adapter (moved here from pipeline) ----------
-// Contract: send({to, text}) -> {ok:true, provider_message_id} | {ok:false, error, code}
-// TELEGRAM_PROVIDER=MOCK (default) performs ZERO network calls.
-export function getTelegramProvider(env) {
-  const kind = String(env.TELEGRAM_PROVIDER || (env.TELEGRAM_BOT_TOKEN ? 'LIVE' : 'MOCK')).toUpperCase();
-  if (kind === 'MOCK') {
-    const scenario = env.TELEGRAM_MOCK_SCENARIO || 'success';
-    return {
-      kind: 'MOCK',
-      async send(msg) {
-        if (!msg.to) return { ok: false, error: 'missing chat_id', code: 'VALIDATION' };
-        if (scenario === 'fail') return { ok: false, error: 'mock telegram failure', code: 'PROVIDER_ERROR' };
-        if (scenario === 'rate_limit') return { ok: false, error: 'mock telegram http 429', code: 'RATE_LIMIT' };
-        if (scenario === 'timeout') {
-          const ms = Number(env.TELEGRAM_TIMEOUT_MS || 10000);
-          await new Promise(r => setTimeout(r, ms + 50));
-          return { ok: true, provider_message_id: 'mock-late' }; // arrives after timeout — must NOT become SENT
-        }
-        if (scenario === 'malformed') return { ok: true, provider_message_id: undefined }; // malformed success shape
-        return { ok: true, provider_message_id: 'mock-tg-' + Date.now() };
-      },
-    };
-  }
-  if (kind === 'LIVE') {
-    // Production path — real Bot API. Used only when the founder enters the token as a
-    // secret at deploy time. NEVER exercised in M5 local tests.
-    return {
-      kind: 'LIVE',
-      async send(msg) {
-        const token = env.TELEGRAM_BOT_TOKEN;
-        if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN not set', code: 'PROVIDER_ERROR' };
-        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ chat_id: msg.to, text: msg.text, ...(msg.parse_mode ? { parse_mode: msg.parse_mode } : {}) }),
-          signal: AbortSignal.timeout(Number(env.TELEGRAM_TIMEOUT_MS || 15000)),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data && data.ok === true) {
-          return { ok: true, provider_message_id: String(data.result && data.result.message_id || '') };
-        }
-        const code = res.status === 429 ? 'RATE_LIMIT' : 'PROVIDER_ERROR';
-        return { ok: false, error: 'telegram api http ' + res.status + (data && data.description ? ': ' + data.description : ''), code };
-      },
-    };
-  }
-  throw new Error('unknown TELEGRAM_PROVIDER: ' + kind);
-}
 
 // ---------- Generic provider call wrapper: timeout + malformed-shape guard ----------
 // A provider resolving with a malformed success shape (no explicit ok:true) is treated
@@ -131,8 +86,8 @@ export function createOutbox(db) {
     }
   }
 
-  // deliver: the ONLY way anything is sent in M5+.
-  //   { dedupeKey, channel:'telegram'|'email', recipient, text|body, subject,
+  // deliver: the ONLY way anything is sent externally (email).
+  //   { dedupeKey, channel:'email', recipient, text|body, subject,
   //     attachments:[{order_id, file_kind}] , provider, timeoutMs }
   // Returns { delivery_status: 'SENT'|'FAILED'|'SENDING', duplicate, attempts, error? }
   async function deliver(opts) {
@@ -161,5 +116,19 @@ export function createOutbox(db) {
     return { delivery_status: 'FAILED', duplicate: false, attempts, error: res.error, error_code: res.code || 'PROVIDER_ERROR' };
   }
 
-  return { deliver };
+  // recordOnly: durable log record, NO external send. Used for founder
+  // alerts and CEO replies since Telegram removal (2026-12-15). Status is
+  // RECORDED, never SENT: nothing left the Worker. Idempotent per dedupeKey.
+  async function recordOnly(opts) {
+    const { dedupeKey, orderId, text, subject } = opts;
+    const channel = opts.channel || 'log';
+    const recipient = opts.recipient || 'founder:muse-chat';
+    const ins = await db.prepare(
+      "INSERT OR IGNORE INTO delivery_outbox (dedupe_key, order_id, channel, recipient, subject, body, attachment_names, status) VALUES (?, ?, ?, ?, ?, ?, '', 'RECORDED')"
+    ).bind(dedupeKey, orderId ?? dedupeKey, channel, recipient, subject ?? null, text ?? null).run();
+    const inserted = Number(ins?.meta?.changes ?? ins?.meta?.rows_written ?? 0) === 1;
+    return { delivery_status: 'RECORDED', recorded: true, sent: false, duplicate: !inserted };
+  }
+
+  return { deliver, recordOnly };
 }

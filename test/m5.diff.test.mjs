@@ -97,7 +97,7 @@ markers('bridge.bountybook', backup.bounty, port.bridges, ['STOP_401_OR_INVALID'
 
 // ---- crons ----
 markers('cron.daily', backup.daily, port.crons, ['report|', 'SENT']);
-T('diff.cron.daily idempotency + delivery accounting in port', port.crons.includes('SKIPPED_ALREADY_SENT') && port.crons.includes('chunks_sent') && port.crons.includes('recordDelivery'));
+T('diff.cron.daily idempotency + record accounting in port', port.crons.includes('SKIPPED_ALREADY_RECORDED') && port.crons.includes('chunks_recorded') && port.crons.includes('recordReport'));
 markers('cron.watch', backup.watch, port.crons, ['BUYER_REQUEST_FOUND', 'ORDER_RECEIVED', 'PLATFORM_RECOVERY', 'watch|bb|completed', 'alert_key']);
 markers('cron.telegraph', backup.telegraph, port.crons, ['telegraph_alert|', 'REAL ZATCA REQUEST', 'NOT_AVAILABLE', 'EXP-ZATCA-W25-2026-09']);
 

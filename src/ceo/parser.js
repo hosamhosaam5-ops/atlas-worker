@@ -163,13 +163,13 @@ export function parseCeoResponse(raw, ctx) {
   // completed prior request — otherwise a transient AI failure permanently suppresses
   // the founder's message (durable DUPLICATE_REUSED forever). Only successful terminal
   // statuses short-circuit.
-  parsed.duplicate_precheck = !!(priorReq && (priorReq.status === 'REPLY_SENT' || priorReq.status === 'COMPLETED' || priorReq.status === 'SUCCEEDED'));
+  parsed.duplicate_precheck = !!(priorReq && (priorReq.status === 'REPLY_RECORDED' || priorReq.status === 'REPLY_SENT' || priorReq.status === 'COMPLETED' || priorReq.status === 'SUCCEEDED'));
   parsed.duplicate_request = parsed.duplicate_precheck;
   parsed.precheck_prior_reply = (() => {
     if (!priorReq) return null;
     try { const pj = JSON.parse(priorReq.payload_json || 'null'); return (pj && typeof pj.final_reply === 'string' && pj.final_reply.trim()) ? pj.final_reply : null; } catch (e) { return null; }
   })();
   parsed.prior_final_reply = parsed.precheck_prior_reply;
-  parsed.sent_message_keys = priorState.filter(r => r.record_kind === 'delivery' && r.request_id === parsed.request_id && r.delivery_state === 'SENT').map(r => r.message_key).filter(Boolean);
+  parsed.recorded_message_keys = priorState.filter(r => r.record_kind === 'delivery' && r.request_id === parsed.request_id && ['RECORDED','SENT'].includes(r.delivery_state)).map(r => r.message_key).filter(Boolean);
   return parsed;
 }

@@ -44,8 +44,8 @@ const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'u
 // ---- 1. Founder gating -------------------------------------------------
 
 test('every MCP write/execute tool is founder-gated; reads are not', () => {
-  assert.equal(MCP_TOOLS.length, 37); // Wave 3 removed run_commercial_integration from prod MCP
-  assert.equal(Object.keys(REQUIRED_SCOPE_BY_TOOL).length, 37);
+  assert.equal(MCP_TOOLS.length, 36); // Wave 3 removed run_commercial_integration; 2026-12-15 removed replay_pending_events (Telegram)
+  assert.equal(Object.keys(REQUIRED_SCOPE_BY_TOOL).length, 36);
   for (const [name, scope] of Object.entries(REQUIRED_SCOPE_BY_TOOL)) {
     if (scope === 'mcp:read') assert.ok(!FOUNDER_GATED_TOOLS.has(name), name + ' read must not be founder-gated');
     else assert.ok(FOUNDER_GATED_TOOLS.has(name), name + ' ' + scope + ' must be founder-gated');
@@ -55,7 +55,7 @@ test('every MCP write/execute tool is founder-gated; reads are not', () => {
     'create_commerce_session', 'advance_commerce_session', 'discover_capabilities',
     'scan_agent_demand', 'acquisition_cycle', 'discover_agent_marketplaces',
     'prepare_offer', 'negotiate_offer', 'run_growth_cycle',
-    'replay_pending_events', 'execute_ceo', 'browser_control']) {
+    'execute_ceo', 'browser_control']) {
     assert.ok(FOUNDER_GATED_TOOLS.has(name), name);
   }
   assert.match(indexSource, /FOUNDER_GATED_TOOLS\.has\(name\)/);

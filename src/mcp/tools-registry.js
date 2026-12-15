@@ -7,6 +7,8 @@
 // tool and must not be reachable from production MCP routes; tests import
 // it directly. Do not re-register it here.
 //
+// Telegram cancelled 2026-12-15: replay_pending_events (Telegram-only) was
+// removed; alerts/reports surface via read_state/read_events/health.
 // Founder gating (Wave 2): every write (mcp:write) and execute
 // (mcp:execute) tool requires the founder OAuth subject, on top of its
 // scope. ChatGPT/Claude reach MCP through Cloudflare Access, but Access
@@ -17,7 +19,7 @@ export const MCP_TOOLS = [
    {name:"read_state",description:"Read ATLAS execution state from D1.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:200}},additionalProperties:false}},
    {name:"read_tables",description:"Read ATLAS CEO memory and operational table counts.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{memory_limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
    {name:"read_workflow_metadata",description:"Read ATLAS Worker and MCP metadata.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
-   {name:"read_events",description:"Read Telegram/bridge event log metadata for safe recovery diagnostics. Payload bodies are never returned.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{source:{type:["string","null"]},status:{type:["string","null"]},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+   {name:"read_events",description:"Read bridge/founder event log metadata for safe recovery diagnostics. Payload bodies are never returned.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{source:{type:["string","null"]},status:{type:["string","null"]},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
    {name:"write_state",description:"Upsert up to 100 validated execution-state rows.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{rows:{type:"array",maxItems:100}},required:["rows"],additionalProperties:false}},
    {name:"write_memory",description:"Append up to 100 validated CEO memory rows.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{rows:{type:"array",maxItems:100}},required:["rows"],additionalProperties:false}},
    {name:"list_products",description:"List ATLAS products. Drafts require explicit include_drafts.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{include_drafts:{type:"boolean"}},additionalProperties:false}},
@@ -47,8 +49,7 @@ export const MCP_TOOLS = [
    {name:"commerce_snapshot",description:"Read agent commerce session stages and verified trust metrics.",securitySchemes:[{type:"oauth2",scopes:["mcp:read"]}],inputSchema:{type:"object",properties:{},additionalProperties:false}},
    {name:"create_commerce_session",description:"Start an inbound agent commerce session at DISCOVER. No payment or outbound action occurs.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{agent_id:{type:"string"},product_id:{type:"string"}},additionalProperties:false}},
    {name:"advance_commerce_session",description:"Advance one bounded commerce lifecycle stage. This records state only and never sends funds.",securitySchemes:[{type:"oauth2",scopes:["mcp:write"]}],inputSchema:{type:"object",properties:{session_id:{type:"string"},stage:{type:"string"},quote_id:{type:["integer","null"]},payment_ref:{type:["string","null"]},order_id:{type:["string","null"]}},required:["session_id","stage"],additionalProperties:false}},
-   {name:"replay_pending_events",description:"Explicitly replay one durably logged Telegram event stuck in PENDING. Atomic claim; no payment execution is performed by this tool itself.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{event_id:{type:"integer",minimum:1}},required:["event_id"],additionalProperties:false}},
-   {name:"execute_ceo",description:"Execute an ATLAS CEO request through the authenticated production bridge.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{founder_message:{type:"string",minLength:1,maxLength:20000},message_id:{type:"integer"}},required:["founder_message","message_id"],additionalProperties:false}},
+   {name:"execute_ceo",description:"Execute a founder instruction through the internal CEO engine (founder-gated; founder channel is Muse chat). Reply is returned and recorded durably; nothing is sent externally.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{founder_message:{type:"string",minLength:1,maxLength:20000},message_id:{type:"integer"}},required:["founder_message","message_id"],additionalProperties:false}},
    {name:"browser_control",description:"Founder-only bounded browser control using Cloudflare Browser Run. Navigate, click, fill forms, press keys, select options, wait briefly, and inspect the current page. Three short launches per UTC day; HTTPS public sites only.",securitySchemes:[{type:"oauth2",scopes:["mcp:execute"]}],inputSchema:{type:"object",properties:{url:{type:"string",format:"uri"},actions:{type:"array",maxItems:6,items:{type:"object",properties:{type:{type:"string",enum:["navigate","click","fill","press","select","wait","inspect"]},url:{type:"string"},selector:{type:"string"},value:{type:"string"},key:{type:"string"},ms:{type:"integer",minimum:0,maximum:3000}},required:["type"],additionalProperties:false}}},required:["url"],additionalProperties:false}}
   ];
 
@@ -58,7 +59,7 @@ export const REQUIRED_SCOPE_BY_TOOL = {
     list_products:"mcp:read",list_financial_approvals:"mcp:read",
     write_state:"mcp:write",write_memory:"mcp:write",upsert_product:"mcp:write",create_quote:"mcp:write",
     request_financial_approval:"mcp:write",decide_financial_approval:"mcp:write",
-    discover_agent_marketplaces:"mcp:execute",prepare_offer:"mcp:execute",negotiate_offer:"mcp:execute",product_intelligence:"mcp:read",create_agent_webhook:"mcp:write",list_agent_webhooks:"mcp:read",growth_snapshot:"mcp:read",run_growth_cycle:"mcp:execute",replay_pending_events:"mcp:execute",execute_ceo:"mcp:execute",browser_control:"mcp:execute"
+    discover_agent_marketplaces:"mcp:execute",prepare_offer:"mcp:execute",negotiate_offer:"mcp:execute",product_intelligence:"mcp:read",create_agent_webhook:"mcp:write",list_agent_webhooks:"mcp:read",growth_snapshot:"mcp:read",run_growth_cycle:"mcp:execute",execute_ceo:"mcp:execute",browser_control:"mcp:execute"
   };
 
 // Derived from the scope map so a new write/execute tool is founder-gated

@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runDailyReport } from '../src/crons/dailyReport.js';
 import { runTelegraphMonitor } from '../src/crons/telegraphMonitor.js';
 import { runRevenueWatch } from '../src/crons/revenueWatch.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -40,15 +40,14 @@ function makeD1(dbfile) {
   };
 }
 
-const env = { DB: makeD1('/tmp/atlas-m3-cron.sqlite'), FOUNDER_CHAT_ID: 'test-founder-chat' };
+rmSync('/tmp/atlas-m3-cron.sqlite', { force: true }); // fresh state: reruns must not inherit yesterday's report row
+const env = { DB: makeD1('/tmp/atlas-m3-cron.sqlite') };
 for (const f of ['schema.sql', 'schema-m2.sql', 'schema-m3.sql']) {
   // strip -- comments before splitting on ';' (comments may contain semicolons)
   const sql = readFileSync(new URL('../' + f, import.meta.url)).toString()
     .split('\n').map(l => l.replace(/--.*$/, '')).join('\n');
   for (const stmt of sql.split(';')) { const s = stmt.trim(); if (s) env.DB.prepare(s).bind().run(); }
 }
-
-const mockDelivery = (() => { let mid = 1000; const calls = []; return { calls, async send(chatId, text, opts) { calls.push({ chatId, text: text.slice(0, 60), opts }); return { message_id: ++mid }; } }; })();
 
 // fixtures
 const today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -60,29 +59,25 @@ const adapters = {
   async loadChannelWatch() { return []; },
 };
 
-// ---- Daily report: run twice, second run must be SKIPPED_ALREADY_SENT, no dup rows ----
-const r1 = await runDailyReport(env, adapters, mockDelivery);
-T('daily first run SENT', r1.status === 'SENT' && r1.chunks_sent >= 1, JSON.stringify(r1));
-const r2 = await runDailyReport(env, adapters, mockDelivery);
-T('daily second run SKIPPED_ALREADY_SENT (idempotent)', r2.status === 'SKIPPED_ALREADY_SENT');
+// ---- Daily report: recorded durably (never sent), second run skipped ----
+const r1 = await runDailyReport(env, adapters);
+T('daily first run RECORDED', r1.status === 'RECORDED' && r1.chunks_recorded >= 1 && r1.sent === false, JSON.stringify(r1));
+const r2 = await runDailyReport(env, adapters);
+T('daily second run SKIPPED_ALREADY_RECORDED (idempotent)', r2.status === 'SKIPPED_ALREADY_RECORDED');
 const reportRows = await env.DB.prepare("SELECT COUNT(*) c FROM execution_state WHERE idempotency_key = ?").bind('report|' + today).all();
 T('daily exactly one report row in D1', reportRows.results[0].c === 1);
 
-// Concurrent duplicate delivery regression: remove today's test row, race two cron calls,
-// and prove only the atomic claimant invokes Telegram.
+// Concurrent duplicate regression: remove today's test row, race two cron
+// calls, and prove only the atomic claimant records the report.
 await env.DB.prepare("DELETE FROM execution_state WHERE idempotency_key = ?").bind('report|' + today).run();
-const callsBeforeRace = mockDelivery.calls.length;
 const raced = await Promise.all([
-  runDailyReport(env, adapters, mockDelivery),
-  runDailyReport(env, adapters, mockDelivery),
+  runDailyReport(env, adapters),
+  runDailyReport(env, adapters),
 ]);
-T('concurrent daily report: exactly one sender wins',
-  raced.filter(r => r.status === 'SENT').length === 1 &&
+T('concurrent daily report: exactly one recorder wins',
+  raced.filter(r => r.status === 'RECORDED').length === 1 &&
   raced.filter(r => r.status === 'SKIPPED_DUPLICATE_OR_REVIEW').length === 1,
   JSON.stringify(raced));
-T('concurrent daily report: only one Telegram send',
-  mockDelivery.calls.length === callsBeforeRace + 1,
-  'calls=' + mockDelivery.calls.length + ', before=' + callsBeforeRace);
 
 // ---- Telegraph monitor: insert 2 requests, run twice ----
 await env.DB.prepare("INSERT INTO zatca_experiment_requests (request_key, business_type, revenue_band, qualified, submitted_at, attr_source, attr_campaign, attr_content) VALUES ('rk-t1','متجر','1M','yes',?, 'telegraph','EXP-ZATCA-W25-2026-09','c1')").bind(today + 'T09:00:00').run();
@@ -91,9 +86,9 @@ const tgAdapters = {
   async loadTelegraphRequests() { const { results } = await env.DB.prepare("SELECT * FROM zatca_experiment_requests WHERE attr_source='telegraph' AND attr_campaign='EXP-ZATCA-W25-2026-09'").bind().all(); return results; },
   async loadAlertState() { const { results } = await env.DB.prepare("SELECT * FROM execution_state WHERE record_kind='telegraph_alert'").bind().all(); return results; },
 };
-const t1 = await runTelegraphMonitor(env, tgAdapters, mockDelivery);
+const t1 = await runTelegraphMonitor(env, tgAdapters);
 T('telegraph first run alerted 2', t1.new_requests === 2 && t1.alerted === 2, JSON.stringify(t1));
-const t2 = await runTelegraphMonitor(env, tgAdapters, mockDelivery);
+const t2 = await runTelegraphMonitor(env, tgAdapters);
 T('telegraph second run zero new (idempotent)', t2.new_requests === 0 && t2.alerted === 0);
 const tgRows = await env.DB.prepare("SELECT COUNT(*) c FROM execution_state WHERE record_kind='telegraph_alert'").bind().all();
 T('telegraph exactly 2 alert rows in D1', tgRows.results[0].c === 2);
@@ -105,9 +100,9 @@ const rwAdapters = {
   async checkBountyBook() { return { completed: 42 }; },
   async loadWatchState() { const { results } = await env.DB.prepare("SELECT * FROM execution_state WHERE record_kind='revenue_watch_state'").bind().all(); return results; },
 };
-const w1 = await runRevenueWatch(env, rwAdapters, null);
+const w1 = await runRevenueWatch(env, rwAdapters);
 T('watch first run marker saved, no events (baseline)', w1.markers_saved === 1 && w1.events_detected === 0);
-const w2 = await runRevenueWatch(env, rwAdapters, null);
+const w2 = await runRevenueWatch(env, rwAdapters);
 const markerRows = await env.DB.prepare("SELECT COUNT(*) c, progress FROM execution_state WHERE idempotency_key='watch|bb|completed'").bind().all();
 T('watch marker upserted once with latest progress', markerRows.results[0].c === 1 && markerRows.results[0].progress === 42);
 

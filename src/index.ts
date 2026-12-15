@@ -1,12 +1,10 @@
-// Production verification: test suite green; deploy current main.
-// ATLAS Worker — M2: Telegram webhook (receive + log only) + async CEO pipeline.
-// The webhook NEVER runs CEO reasoning synchronously: it inserts into event_log
-// (idempotency at DB level) and defers heavy processing via ctx.waitUntil.
-// AI_PROVIDER=MOCK by default — zero external AI calls in M2.
+// ATLAS Worker. Founder order 2026-12-15: Telegram cancelled entirely,
+// Muse appointed CEO/developer, founder channel = Muse chat. Founder
+// instructions reach the CEO pipeline only via founder-gated MCP
+// execute_ceo or the secret-authenticated bridge. Alerts are durable
+// log records (never sent externally).
 
 // @ts-ignore — JS module without declaration file (Worker bundler resolves it)
-import { processUpdate } from './ceo/pipeline.js';
-// @ts-ignore
 import { handleChatGptBridge } from './bridges/chatgpt.js';
 // @ts-ignore
 import { handleSiweBridge } from './bridges/siwe.js';
@@ -20,7 +18,7 @@ import { ensureCommercialSchema, listProducts, upsertProduct, createQuote, reque
 // @ts-ignore
 import { processOrder, extractCSV, extractXLSX, markSettlementReview } from './orders/intake.js';
 import { recoverStaleX402Payments } from './orders/x402-recovery.js';
-import { sendX402SettlementReviewAlert } from './orders/x402-recovery-alert.js';
+import { recordX402SettlementReviewAlert } from './orders/x402-recovery-alert.js';
 // @ts-ignore
 import { ensureOrderSchema } from './orders/schema.js';
 // @ts-ignore
@@ -29,14 +27,9 @@ import { runDailyReport } from './crons/dailyReport.js';
 import { runRevenueWatch } from './crons/revenueWatch.js';
 // @ts-ignore
 import { runTelegraphMonitor } from './crons/telegraphMonitor.js';
-// @ts-ignore
-import { getTelegramProvider } from './core/outbox.js';
-import { sendCriticalOpsAlert } from './core/critical-alerts.js';
-import { handleTelegramSmokeTest } from './core/telegram-smoke-test.js';
+import { recordCriticalOpsAlert } from './core/critical-alerts.js';
 // @ts-ignore
 import { BASE_USDC_CONTRACT } from './core/money.js';
-// @ts-ignore
-import { telegramFounderGate } from './core/founder-gate.js';
 // @ts-ignore
 import { sendDnsExitSmtp } from './orders/dnsexit-smtp.js';
 // Autonomy foundation: capability registry, bounded execution, trust boundary, reputation.
@@ -85,14 +78,11 @@ interface Env {
   DB: D1Database;
   AI: Ai;
   BROWSER: Fetcher;
-  TELEGRAM_BOT_TOKEN?: string;
-  TELEGRAM_WEBHOOK_SECRET?: string;
   AI_PROVIDER?: string;
   AI_MODEL?: string;
   AI_MOCK_SCENARIO?: string;
   BRAVE?: string;
   TAVILY_API_KEY?: string;
-  TELEGRAM_PROVIDER?: string;
   EMAIL_PROVIDER?: string;
   DELIVERY_PROVIDER?: string;
   EMAIL_MOCK_SCENARIO?: string;
@@ -107,7 +97,6 @@ interface Env {
   OPENROUTER_API_KEY?: string;
   ORDER_WEBHOOK_SECRET?: string;
   RECOVERY_STALE_MINUTES?: string;
-  PROCESS_SYNC?: string; // '1' for local tests: run pipeline inline and return its result
   DEV_MODE?: string;     // '1' for local tests only: enables /dev/* inspection endpoints. NEVER set in production.
   OAUTH_KV: KVNamespace;
   ACCESS_CLIENT_ID: string;
@@ -120,7 +109,7 @@ interface Env {
   GITHUB_MODELS_MODEL?: string;
   CHATGPT_BRIDGE_SECRET?: string;
   ATLAS_ORIGIN?: string;
-  FOUNDER_CHAT_ID?: string;
+  FOUNDER_IDENTITY?: string; // optional override; default founder identity is FOUNDER_OAUTH_SUB
   FOUNDER_OAUTH_SUB?: string;
   ATLAS_WALLET_ADDRESS?: string;
   ATLAS_GIT_SHA?: string;
@@ -202,7 +191,7 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
     try{assertFounderIdentity(ctx,env);}catch{return result({result:{isError:true,content:[{type:"text",text:"FOUNDER_IDENTITY_REQUIRED"}]}});}
   }
   try{
-   if(name==="health"){await ensureAutonomySchema(env.DB);let db="unknown";try{await env.DB.prepare("SELECT 1").first();db="ok";}catch{}out={ok:db==="ok",service:"atlas-worker",db,ai_provider:env.AI_PROVIDER||"MOCK",ai_model:env.AI_MODEL||null,telegram:env.TELEGRAM_PROVIDER||"MOCK"};}
+   if(name==="health"){await ensureAutonomySchema(env.DB);let db="unknown";try{await env.DB.prepare("SELECT 1").first();db="ok";}catch{}out={ok:db==="ok",service:"atlas-worker",db,ai_provider:env.AI_PROVIDER||"MOCK",ai_model:env.AI_MODEL||null,telegram:"REMOVED",founder_channel:"muse_chat",alerts:"durable_log_only"};}
    else if(name==="read_state"){const limit=Math.min(200,Math.max(1,Number(args.limit||50)));const q=await env.DB.prepare("SELECT idempotency_key,record_kind,correlation_id,request_id,entity_type,entity_id,action_id,tool,status,progress,error_code,attempt_count,delivery_state,message_key,expires_at,created_at,updated_at FROM execution_state ORDER BY updated_at DESC LIMIT ?").bind(limit).all();out={rows:q.results||[]};}
    else if(name==="read_events"){const limit=Math.min(100,Math.max(1,Number(args.limit||50)));const where:string[]=[];const binds:any[]=[];if(args.source!==undefined&&args.source!==null){where.push("source=?");binds.push(String(args.source));}if(args.status!==undefined&&args.status!==null){where.push("status=?");binds.push(String(args.status));}const sql="SELECT id,source,external_id,status,error,created_at FROM event_log "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY id DESC LIMIT ?";binds.push(limit);const q=await env.DB.prepare(sql).bind(...binds).all();out={rows:q.results||[]};}else if(name==="read_tables"){const limit=Math.min(100,Math.max(1,Number(args.memory_limit||20)));const memory=await env.DB.prepare("SELECT id,category,content,created_at FROM ceo_memory ORDER BY id DESC LIMIT ?").bind(limit).all();const counts:any={};await ensureCommercialSchema(env.DB);for(const t of ["event_log","execution_state","ceo_memory","delivery_outbox","bridge_audit","products","financial_approvals","order_quotes","order_ledger","capabilities","agent_identity","reputation_events","demand_signals"]){try{const row:any=await env.DB.prepare("SELECT COUNT(*) AS count FROM "+t).first();counts[t]=Number(row?.count||0);}catch{counts[t]=null;}}const autonomy=await autonomySnapshot(env.DB);out={counts,ceo_memory:memory.results||[],autonomy:{capabilities:autonomy.capabilities,policy:autonomy.policy,identity:autonomy.identity,demand_signals:autonomy.demand_signals}};}
    else if(name==="list_capabilities"){out={capabilities:await listCapabilities(env.DB,args)};}
@@ -247,7 +236,6 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="commerce_snapshot"){out=await commerceSnapshot(env.DB);}
    else if(name==="create_commerce_session"){out=await createCommerceSession(env.DB,args);}
    else if(name==="advance_commerce_session"){out=await advanceCommerceSession(env.DB,args);}
-   else if(name==="replay_pending_events"){out=await replayPendingTelegramEvent(env,Number(args.event_id));}
    else if(name==="execute_ceo"){const secret=env.CHATGPT_BRIDGE_SECRET;if(!secret)throw new Error("CHATGPT_BRIDGE_NOT_CONFIGURED");const r2=new Request(new URL("/bridge/chatgpt",request.url),{method:"POST",headers:{"content-type":"application/json","x-atlas-bridge-key":secret},body:JSON.stringify({operation:"execute_ceo",founder_message:args.founder_message,message_id:Number(args.message_id)})});const rr=await handleChatGptBridge(r2,env);const body:any=await rr.json();if(!rr.ok)throw new Error(String(body?.status||"EXECUTE_CEO_FAILED"));out=body;}
    else if(name==="browser_control"){assertFounderIdentity(ctx,env);out=await handleBrowserControl(env,args);}
    else return result({error:{code:-32602,message:"Unknown tool"}});
@@ -255,35 +243,6 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
   return result({result:{content:[{type:"text",text:JSON.stringify(out)}],structuredContent:out}});
 }
 
-
-// Recovery tool: explicitly replay one Telegram event that was durably logged but not completed.
-// Claim is atomic so the same event cannot be replayed concurrently by two callers.
-async function replayPendingTelegramEvent(env: Env, eventId: number) {
-  const id = Number(eventId);
-  if (!Number.isInteger(id) || id < 1) throw new Error('INVALID_EVENT_ID');
-  const row: any = await env.DB.prepare("SELECT id, source, status, payload_json FROM event_log WHERE id=?").bind(id).first();
-  if (!row) throw new Error('EVENT_NOT_FOUND');
-  if (String(row.source) !== 'telegram') throw new Error('EVENT_SOURCE_NOT_TELEGRAM');
-  if (String(row.status) !== 'PENDING') return { event_id: id, status: row.status, replayed: false };
-  const claim = await env.DB.prepare("UPDATE event_log SET status='PROCESSING', error=NULL WHERE id=? AND status='PENDING'").bind(id).run();
-  if (Number(claim.meta?.changes || 0) !== 1) return { event_id: id, status: 'NOT_CLAIMED', replayed: false };
-  let update: any;
-  try {
-    update = JSON.parse(String(row.payload_json || '{}'));
-  } catch (e: any) {
-    await env.DB.prepare("UPDATE event_log SET status='PIPELINE_ERROR', error=? WHERE id=?").bind('INVALID_EVENT_PAYLOAD', id).run();
-    throw new Error('INVALID_EVENT_PAYLOAD');
-  }
-  const timings: Record<string, number> = {};
-  try {
-    const result = await processUpdate(env, update, id, timings);
-    return { event_id: id, replayed: true, pipeline: result, timings };
-  } catch (e: any) {
-    const error = String(e?.message || e);
-    await env.DB.prepare("UPDATE event_log SET status='PIPELINE_ERROR', error=? WHERE id=? AND status='PROCESSING'").bind(error, id).run();
-    return { event_id: id, replayed: true, pipeline: { outcome: 'PIPELINE_ERROR', error }, timings };
-  }
-}
 
 const mcpOAuth = new OAuthProvider({
   resourceMetadata: { resource: "https://atlas-worker.hosamhosaam5.workers.dev/mcp", authorization_servers: ["https://atlas-worker.hosamhosaam5.workers.dev"], scopes_supported: ["mcp:read","mcp:write","mcp:execute"], bearer_methods_supported: ["header"], resource_name: "ATLAS MCP" },
@@ -667,9 +626,9 @@ export default {
     }
     const url = new URL(request.url);
 
-    // One-shot founder-authorized Telegram smoke test. Fixed founder recipient; never touches orders or settlements.
-    if (url.pathname === '/internal/telegram-test') {
-      return handleTelegramSmokeTest(request, env as any);
+    // Telegram cancelled 2026-12-15: former routes are gone, truthfully.
+    if (url.pathname === '/internal/telegram-test' || url.pathname === '/webhook/telegram') {
+      return json({ ok: false, error: 'TELEGRAM_REMOVED', founder_channel: 'muse_chat' }, 410);
     }
 
     // One-shot founder-authorized SMTP smoke test. Fixed recipient, no customer-order path.
@@ -713,7 +672,7 @@ export default {
       } catch (e) {
         db = 'error';
       }
-      return new Response(JSON.stringify({ ok: true, service: 'atlas-worker', phase: 'M6', git_sha: env.ATLAS_GIT_SHA || 'unknown', db, ai_provider: env.AI_PROVIDER || 'MOCK', brave: env.BRAVE || 'MOCK', telegram: env.TELEGRAM_PROVIDER || 'MOCK', email: env.EMAIL_PROVIDER || 'MOCK', payment: String(env.PAYMENT_PROVIDER || '').trim() || 'UNSET' }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      return new Response(JSON.stringify({ ok: true, service: 'atlas-worker', phase: 'M6', git_sha: env.ATLAS_GIT_SHA || 'unknown', db, ai_provider: env.AI_PROVIDER || 'MOCK', brave: env.BRAVE || 'MOCK', telegram: 'REMOVED', founder_channel: 'muse_chat', alerts: 'durable_log_only', email: env.EMAIL_PROVIDER || 'MOCK', payment: String(env.PAYMENT_PROVIDER || '').trim() || 'UNSET' }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
 
     // ---- M3 bridges (same contracts as backup workflows; MOCK adapters by default) ----
@@ -793,93 +752,6 @@ export default {
       }
     }
 
-    if (url.pathname === '/webhook/telegram' && request.method === 'POST') {
-      // Fail closed: Telegram webhook must have a configured secret in any deployed environment.
-      if (!env.TELEGRAM_WEBHOOK_SECRET) {
-        return json({ ok: false, error: 'TELEGRAM_WEBHOOK_NOT_CONFIGURED' }, 503);
-      }
-      const token = request.headers.get('x-telegram-bot-api-secret-token');
-      if (token !== env.TELEGRAM_WEBHOOK_SECRET) return json({ ok: false, error: 'forbidden' }, 403);
-
-      const t0 = Date.now();
-      let update: any;
-      try {
-        update = await readJsonLimited(request, BODY_LIMITS.smallJson);
-      } catch (e:any) {
-        if (e instanceof BodyTooLargeError) return json({ ok: false, error: 'REQUEST_BODY_TOO_LARGE', max_bytes: e.max_bytes }, 413);
-        return json({ ok: false, error: 'bad json' }, 400);
-      }
-
-      const updateId = update?.update_id;
-      if (updateId === undefined || updateId === null) {
-        return json({ ok: false, error: 'missing update_id' }, 400);
-      }
-      // webhook only accepts message-bearing updates for CEO processing; others are ACKed
-      const hasMessage = !!(update.message && typeof update.message.text === 'string');
-
-      let eventPk: number | null = null;
-      let status: 'ACCEPTED' | 'DUPLICATE' | 'IGNORED' | 'ERROR';
-      let errorText: string | null = null;
-
-      if (!hasMessage) {
-        return json({ ok: true, status: 'IGNORED', update_id: updateId, latency_ms: Date.now() - t0 });
-      }
-
-      // Founder-only bot (founder decision 2026-12-14): reject any
-      // non-founder sender before logging or CEO processing. Fail closed
-      // when FOUNDER_CHAT_ID is not configured, like the webhook secret.
-      const founderGate = telegramFounderGate(env, update);
-      if (!founderGate.allowed) {
-        if (founderGate.reason === 'FOUNDER_CHAT_ID_NOT_CONFIGURED') {
-          return json({ ok: false, error: 'TELEGRAM_FOUNDER_NOT_CONFIGURED' }, 503);
-        }
-        return json({ ok: true, status: 'IGNORED_NON_FOUNDER', update_id: updateId, latency_ms: Date.now() - t0 });
-      }
-
-      try {
-        const res = await env.DB.prepare(
-          "INSERT INTO event_log (source, external_id, payload_json, status) VALUES (?, ?, ?, 'PENDING')"
-        )
-          .bind('telegram', String(updateId), JSON.stringify(update))
-          .run();
-        eventPk = res.meta.last_row_id as number;
-        status = 'ACCEPTED';
-      } catch (e: any) {
-        const msg = String(e?.message ?? e);
-        if (msg.toLowerCase().includes('unique')) {
-          status = 'DUPLICATE';
-        } else {
-          status = 'ERROR';
-          errorText = msg;
-        }
-      }
-
-      const latency = Date.now() - t0;
-
-      if (status === 'ACCEPTED' && eventPk !== null) {
-        const timings: Record<string, number> = {};
-        const run = () => processUpdate(env, update, eventPk as number, timings)
-          .then((result: any) => ({ result, timings }))
-          .catch(async (err: any) => {
-            // last-resort: never lose the event; record the failure
-            try {
-              await env.DB.prepare('UPDATE event_log SET status = ?, error = ? WHERE id = ?')
-                .bind('PIPELINE_ERROR', String(err?.message || err), eventPk).run();
-            } catch { /* nothing else to do */ }
-            return { result: { outcome: 'PIPELINE_ERROR', error: String(err?.message || err) }, timings };
-          });
-        if (env.PROCESS_SYNC === '1') {
-          // local test mode: run inline so tests can assert on the result
-          const out = await run();
-          return json({ ok: true, status, update_id: updateId, latency_ms: latency, pipeline: out.result, timings: out.timings });
-        }
-        // production shape: async — webhook returns immediately, heavy work continues
-        ctx.waitUntil(run());
-      }
-
-      return json({ ok: true, status, update_id: updateId, error: errorText, latency_ms: latency });
-    }
-
     // ---- local test/inspection endpoints (dev only, no secrets) ----
     // Production guard: /dev/* is reachable ONLY when DEV_MODE='1' is set explicitly.
     // DEV_MODE is never declared in wrangler.toml [vars], so a deployed Worker 404s these.
@@ -923,19 +795,20 @@ export default {
     } catch (error: any) {
       const code = String(error?.code || error?.name || 'UNHANDLED_FETCH_EXCEPTION');
       console.error('UNHANDLED_FETCH_EXCEPTION', code);
-      await sendCriticalOpsAlert(env as any, 'fetch_handler', code);
+      await recordCriticalOpsAlert(env as any, 'fetch_handler', code);
       return json({ ok: false, error: 'INTERNAL_ERROR' }, 500);
     }
   },
 
-  // M6A item 7/8: Cron entry point. Schedules are declared in wrangler.toml but stay
-  // commented until the founder activates them at deploy. The handler runs all three
-  // engines idempotently (each engine self-skips when there is nothing new).
-  // alertAdapter bridges to the LIVE/MOCK telegram provider; MOCK sends nothing.
+  // Cron entry point. Schedules are declared in wrangler.toml. Engines are
+  // idempotent (each self-skips when there is nothing new). Alerts/reports
+  // are durable log records only — no external send (Telegram cancelled
+  // 2026-12-15); they surface via MCP read tools and Muse chat.
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    // Dedicated 5-minute recovery trigger: replay only durably logged Telegram events
-    // that remained PENDING. processUpdate has a durable duplicate precheck, so recovery
-    // is safe after a waitUntil cancellation and does not blindly duplicate completed work.
+    // Dedicated 5-minute recovery trigger: surface interrupted x402 payment
+    // flows for explicit reconciliation. No event replay: founder work is
+    // never blindly re-run (legacy PENDING events are flagged RECOVERY_REVIEW
+    // by the recovery sweep below).
     if (event.cron === "*/5 * * * *") {
       try {
         // Surface interrupted x402 payment flows for explicit reconciliation.
@@ -943,30 +816,16 @@ export default {
         const configuredStaleMinutes = Number(env.RECOVERY_STALE_MINUTES ?? 30);
         const staleMinutes = Number.isFinite(configuredStaleMinutes) ? Math.max(5, configuredStaleMinutes) : 30;
         const paymentRecovery = await recoverStaleX402Payments(env.DB, staleMinutes);
-        const settlementAlert = await sendX402SettlementReviewAlert(paymentRecovery, env as any);
-        if (settlementAlert?.sent === false && settlementAlert.reason !== 'NO_NEW_REVIEW_ROWS') {
-          await sendCriticalOpsAlert(env as any, 'x402_settlement_alert', String(settlementAlert.reason || 'DELIVERY_NOT_CONFIRMED'));
-        }
-        const rows: any = await env.DB.prepare(
-          "SELECT id FROM event_log WHERE source='telegram' AND status='PENDING' AND created_at < datetime('now','-1 minute') ORDER BY id ASC LIMIT 3"
-        ).all();
-        for (const row of (rows.results || [])) {
-          try { await replayPendingTelegramEvent(env, Number(row.id)); }
-          catch (e) { console.error('PENDING_EVENT_REPLAY_FAILED', Number(row.id), String(e?.message || e)); }
+        const settlementAlert = await recordX402SettlementReviewAlert(paymentRecovery, env as any);
+        if (settlementAlert?.recorded === false && settlementAlert.reason !== 'NO_NEW_REVIEW_ROWS') {
+          await recordCriticalOpsAlert(env as any, 'x402_settlement_alert', String(settlementAlert.reason || 'RECORD_FAILED'));
         }
       } catch (e: any) {
         console.error('PENDING_EVENT_RECOVERY_SCAN_FAILED', String(e?.message || e));
-        await sendCriticalOpsAlert(env as any, 'pending_event_recovery', String(e?.code || e?.name || 'RECOVERY_SCAN_FAILED'));
+        await recordCriticalOpsAlert(env as any, 'x402_recovery_sweep', String(e?.code || e?.name || 'RECOVERY_SCAN_FAILED'));
       }
       return;
     }
-    const tg = getTelegramProvider(env as any);
-    const alertAdapter = {
-      async send(chatId: string, text: string, _opts: any) {
-        const res = await tg.send({ to: chatId, text });
-        return res && res.ok ? { message_id: res.provider_message_id } : null;
-      },
-    };
     const run = async () => {
       const results: Record<string, unknown> = {};
       // Conservative recovery: never replay payment claims or CEO AI work blindly.
@@ -974,7 +833,7 @@ export default {
       try {
         const configuredStaleMinutes = Number(env.RECOVERY_STALE_MINUTES ?? 30);
         const staleMinutes = Number.isFinite(configuredStaleMinutes) ? Math.max(5, configuredStaleMinutes) : 30;
-        const events = await env.DB.prepare("UPDATE event_log SET status='RECOVERY_REVIEW', error=COALESCE(error, 'Stale PENDING event requires safe review; automatic replay suppressed') WHERE status='PENDING' AND source != 'telegram' AND created_at < datetime('now', '-' || ? || ' minutes')").bind(staleMinutes).run();
+        const events = await env.DB.prepare("UPDATE event_log SET status='RECOVERY_REVIEW', error=COALESCE(error, 'Stale PENDING event requires safe review; automatic replay suppressed') WHERE status='PENDING' AND created_at < datetime('now', '-' || ? || ' minutes')").bind(staleMinutes).run();
         const orders = await env.DB.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED', error=COALESCE(error, 'Stale PENDING order requires payment/provider reconciliation'), updated_at=datetime('now') WHERE status='PENDING' AND created_at < datetime('now', '-' || ? || ' minutes')").bind(staleMinutes).run();
         // A stale SENDING outbox row is provider-outcome-ambiguous: never retry it automatically,
         // because the provider may already have accepted the message before the Worker crashed.
@@ -982,16 +841,16 @@ export default {
         results.recovery_sweep = { stale_minutes: staleMinutes, events_flagged: events.meta?.changes || 0, orders_flagged: orders.meta?.changes || 0, deliveries_flagged: deliveries.meta?.changes || 0 };
       } catch (e: any) {
         results.recovery_sweep = { error: String(e?.message || e) };
-        await sendCriticalOpsAlert(env as any, 'recovery_sweep', String(e?.code || e?.name || 'RECOVERY_SWEEP_FAILED'));
+        await recordCriticalOpsAlert(env as any, 'recovery_sweep', String(e?.code || e?.name || 'RECOVERY_SWEEP_FAILED'));
       }
       // Route each engine only from its declared schedule. Previously every non-recovery
       // cron invoked the daily report, revenue watch, and telegraph monitor together.
       // That wasted reads and made overlapping report sends possible at schedule boundaries.
       const scheduledJobs = [
-        ['daily_report', '0 21 * * *', () => runDailyReport(env, undefined, alertAdapter)],
+        ['daily_report', '0 21 * * *', () => runDailyReport(env)],
         ['retention', '0 21 * * *', () => runRetention(env.DB, { env: env as any })],
-        ['revenue_watch', '*/30 * * * *', () => runRevenueWatch(env, undefined, alertAdapter)],
-        ['telegraph_monitor', '*/15 * * * *', () => runTelegraphMonitor(env, undefined, alertAdapter)],
+        ['revenue_watch', '*/30 * * * *', () => runRevenueWatch(env)],
+        ['telegraph_monitor', '*/15 * * * *', () => runTelegraphMonitor(env)],
         ['growth_cycle', '*/15 * * * *', () => runGrowthCycle(env.DB, env.ATLAS_ORIGIN || 'https://atlas-worker.hosamhosaam5.workers.dev')],
       ] as const;
       for (const [name, expectedCron, fn] of scheduledJobs) {
@@ -1000,11 +859,11 @@ export default {
           const jobResult: any = await fn();
           results[name] = jobResult;
           if (Number(jobResult?.failed || 0) > 0) {
-            await sendCriticalOpsAlert(env as any, name, 'ALERT_DELIVERY_FAILED');
+            await recordCriticalOpsAlert(env as any, name, 'ALERT_RECORD_FAILED');
           }
         } catch (e: any) {
           results[name] = { error: String(e?.message || e) };
-          await sendCriticalOpsAlert(env as any, name, String(e?.code || e?.name || 'SCHEDULED_JOB_FAILED'));
+          await recordCriticalOpsAlert(env as any, name, String(e?.code || e?.name || 'SCHEDULED_JOB_FAILED'));
         }
       }
       return results;

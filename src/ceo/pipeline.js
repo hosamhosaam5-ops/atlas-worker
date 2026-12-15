@@ -1,8 +1,12 @@
-// CEO PIPELINE — async orchestration for one Telegram update.
-// Production redeploy trigger: Workers AI model resolution verified on main.
-// Runs OUTSIDE the webhook request (webhook only logs + enqueues).
-// Mirrors the n8n flow: Format Memory → dup precheck → Build Prompt → AI1 → Parse
-// → Risk Engine → (tools) → AI2 → persist state/memory → deliver via outbox.
+// CEO PIPELINE — async orchestration for one founder instruction.
+// Founder channel is Muse chat (founder order 2026-12-15, Telegram
+// cancelled, Muse appointed CEO/developer). Entry surfaces: founder-gated
+// MCP execute_ceo and the secret-authenticated bridge; both present the
+// founder identity hash checked by core/founder-gate.js. The reply is
+// returned to the caller and recorded durably (log-only outbox record);
+// nothing is sent externally.
+// Flow: Format Memory → dup precheck → Build Prompt → AI1 → Parse
+// → Risk Engine → (tools) → AI2 → persist state/memory → record reply.
 // Failure rules: AI failure never mutates state wrongly, never fabricates delivery,
 // never loses the event (event_log rows record every terminal status).
 
@@ -14,11 +18,11 @@ import { runRiskEngine } from './risk.js';
 import { executeActions } from './tools.js';
 import { getProvider, chatWithTimeout } from './provider.js';
 import { braveSearchRaw } from './webresearch.js';
-import { createOutbox, getTelegramProvider } from '../core/outbox.js';
+import { createOutbox } from '../core/outbox.js';
 import { checkBudget } from '../autonomy/registry.js';
 import { formatResearchReply } from './research-reply.js';
 import { extractExplicitWebResearchQuery } from './research-reply.js';
-import { telegramFounderGate } from '../core/founder-gate.js';
+import { founderGate, founderIdentityHash } from '../core/founder-gate.js';
 
 function hashStr(s) { let h = 0; s = String(s); for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; } return Math.abs(h).toString(36); }
 
@@ -83,40 +87,32 @@ function currentDatetimeRiyadh() {
   }
 }
 
-// Send via the M5 unified outbox — Telegram goes through the same PENDING->SENDING->SENT/FAILED
-// rules as email. SENT only on real adapter success; chunks dedupe per requestId:chunk_N.
-// MOCK (default) performs zero network calls; LIVE requires the founder's token at deploy.
-async function deliverReply(env, { chatId, reply, requestId, updatePk }) {
+// Record the reply in the unified outbox as a log-only record (channel
+// 'log', status RECORDED — never SENT, no external send). The caller
+// (MCP execute_ceo / bridge) receives the reply text in the return value.
+async function recordReply(env, { reply, requestId }) {
   const chunks = [];
   const MAX = 4000;
   const text = String(reply || '');
   for (let i = 0; i < text.length; i += MAX) chunks.push(text.slice(i, i + MAX));
   if (!chunks.length) chunks.push('');
   const outbox = createOutbox(env.DB);
-  const provider = getTelegramProvider(env);
-  const deliveries = [];
+  const records = [];
   for (let ci = 0; ci < chunks.length; ci++) {
     const messageKey = requestId + ':chunk_' + ci;
-    const res = await outbox.deliver({
-      dedupeKey: 'tg|' + messageKey,
+    const res = await outbox.recordOnly({
+      dedupeKey: 'ceo-reply|' + messageKey,
       orderId: messageKey,
-      channel: 'telegram',
-      recipient: chatId,
       text: chunks[ci],
-      provider,
-      timeoutMs: Number(env.TELEGRAM_TIMEOUT_MS || 15000),
-      env,
     });
-    const state = res.delivery_status === 'SENT' ? 'SENT' : (res.delivery_status === 'FAILED' ? 'FAILED' : res.delivery_status);
-    // delivery audit row in execution_state (same visibility the M2 outbox provided)
     await env.DB.prepare(
       `INSERT INTO execution_state (idempotency_key, record_kind, request_id, status, delivery_state, message_key, payload_json, error_code, updated_at)
        VALUES (?,?,?,?,?,?,?,?,datetime('now'))
        ON CONFLICT(idempotency_key) DO UPDATE SET delivery_state=excluded.delivery_state, status=excluded.status, error_code=excluded.error_code, updated_at=datetime('now')`
-    ).bind('dlv|' + messageKey, 'delivery', requestId, state === 'SENT' ? 'REPLY_SENT' : 'DELIVERY_' + state, state, messageKey, JSON.stringify({ chunk_index: ci }), res.error || '').run();
-    deliveries.push({ messageKey, state, duplicate: res.duplicate || undefined, attempts: res.attempts, error: res.error || undefined });
+    ).bind('dlv|' + messageKey, 'delivery', requestId, 'REPLY_RECORDED', 'RECORDED', messageKey, JSON.stringify({ chunk_index: ci }), '').run();
+    records.push({ messageKey, state: 'RECORDED', duplicate: res.duplicate || undefined });
   }
-  return deliveries;
+  return records;
 }
 
 export async function processUpdate(env, update, eventPk, timings) {
@@ -126,21 +122,20 @@ export async function processUpdate(env, update, eventPk, timings) {
     timings[name] = (timings[name] || 0) + (Date.now() - t0);
     return out;
   };
-  const msg = update.message || update.edited_message || {};
+  const msg = update.message || {};
   const founderMessage = String(msg.text || '');
-  const chatId = String(msg.chat && msg.chat.id || '');
-  const founderId = String(msg.from && msg.from.id || '');
-  const approvalSource = String(update.__source || 'telegram');
-  // Founder-only bot: even a replayed/logged Telegram event from a
-  // non-founder sender must never reach CEO processing. The ChatGPT bridge
-  // (__source 'bridge') is secret-authenticated and already founder-scoped.
-  if (approvalSource === 'telegram') {
-    const gate = telegramFounderGate(env, update);
-    if (!gate.allowed) {
-      await markEvent(env, eventPk, 'REJECTED_NON_FOUNDER', gate.reason);
-      return { outcome: 'REJECTED_NON_FOUNDER', reason: gate.reason };
-    }
+  const chatId = 'founder';
+  const founderIdHash = String(msg.from && msg.from.id || '');
+  const approvalSource = String(update.__source || '');
+  // Founder-only: only authenticated founder surfaces (bridge secret, MCP
+  // founder gate, Muse chat relay) presenting the founder identity hash
+  // may reach CEO processing. Legacy Telegram events are rejected here.
+  const gate = await founderGate(env, update);
+  if (!gate.allowed) {
+    await markEvent(env, eventPk, 'REJECTED_NON_FOUNDER', gate.reason);
+    return { outcome: 'REJECTED_NON_FOUNDER', reason: gate.reason };
   }
+  const founderIdentity = await founderIdentityHash(env);
   const messageId = msg.message_id;
   const currentDatetime = currentDatetimeRiyadh();
 
@@ -156,9 +151,9 @@ export async function processUpdate(env, update, eventPk, timings) {
   const correlationId = 'corr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
 
   if (preParsed.duplicate_request && preParsed.prior_final_reply) {
-    const deliveries = await deliverReply(env, { chatId, reply: preParsed.prior_final_reply, requestId, updatePk: eventPk });
+    const records = await recordReply(env, { reply: preParsed.prior_final_reply, requestId });
     await markEvent(env, eventPk, 'PROCESSED_DUPLICATE_REUSED', null);
-    return { outcome: 'DUPLICATE_REUSED', request_id: requestId, deliveries };
+    return { outcome: 'DUPLICATE_REUSED', request_id: requestId, final_reply: preParsed.prior_final_reply, records };
   }
 
   const model = env.AI_MODEL || '@cf/zai-org/glm-4.7-flash';
@@ -204,27 +199,21 @@ export async function processUpdate(env, update, eventPk, timings) {
     timings.ai1 = timings.ai1 || 0;
     // AI failure: no state mutation, no fabricated reply, event recorded as failed.
     const failReply = 'حدث خطأ أثناء معالجة طلبك (' + (e.code === 'AI_TIMEOUT' ? 'انتهت مهلة مزود الذكاء' : 'تعذر الوصول إلى مزود الذكاء') + '). لم يتم تنفيذ أي إجراء أو تغيير أي حالة. أعد المحاولة لاحقاً.';
-    const failDeliveries = await deliverReply(env, { chatId, reply: failReply, requestId, updatePk: eventPk });
-    const failDelivery = failDeliveries.find(d => d.state === 'FAILED');
-    // Record the actual terminal result. If the honest error reply itself
-    // cannot be delivered, do not pretend the founder received it.
-    const terminalStatus = failDelivery ? 'DELIVERY_FAILED' : 'AI_FAILED';
-    const terminalError = failDelivery
-      ? String(failDelivery.error || 'DELIVERY_FAILED')
-      : String(e.code || e.message || e);
+    const failRecords = await recordReply(env, { reply: failReply, requestId });
+    const terminalStatus = 'AI_FAILED';
+    const terminalError = String(e.code || e.message || e);
     await markEvent(env, eventPk, terminalStatus, terminalError);
-    // record request failure row so retries don't look like successes
     await upsertStateRows(env, [{
       idempotency_key: 'req|' + requestId,
       record_kind: 'request_result',
       correlation_id: correlationId,
       request_id: requestId,
       status: terminalStatus,
-      payload_json: JSON.stringify({ error: String(e.code || e.message || e), deliveries: failDeliveries }).slice(0, 900),
+      payload_json: JSON.stringify({ error: String(e.code || e.message || e), records: failRecords }).slice(0, 900),
       error_code: terminalError,
       attempt_count: 1
     }]);
-    return { outcome: 'AI_FAILED', request_id: requestId, error: String(e.code || e.message || e) };
+    return { outcome: 'AI_FAILED', request_id: requestId, final_reply: failReply, error: String(e.code || e.message || e) };
   }
 
   // ---- Parse + Risk ----
@@ -243,8 +232,8 @@ export async function processUpdate(env, update, eventPk, timings) {
       correlation_id: correlationId,
       founder_message: founderMessage,
       chat_id: chatId,
-      founder_id: founderId,
-      founder_chat_id: String(env.FOUNDER_CHAT_ID || ''),
+      founder_id: founderIdHash,
+      founder_identity: founderIdentity,
       approval_source: approvalSource,
       reply: JSON.stringify({ reply: parsed.reply, actions: parsed.actions, memories: parsed.memories }),
       state_rows: stateRows.filter(r => r.entity_type),
@@ -342,40 +331,32 @@ export async function processUpdate(env, update, eventPk, timings) {
   const keptMemories = (finalMemories || []).filter(m => !['option', 'unknown'].includes(String(m.category || '').toLowerCase()));
   await t('persist_memory', () => insertMemories(env, keptMemories))();
 
-  // ---- Deliver ----
-  // Delivery is authoritative: request_result MUST NOT claim REPLY_SENT before
-  // the outbox confirms every chunk. This prevents false-success state when
-  // Telegram/provider delivery fails.
-  const deliveries = await t('deliver', () => deliverReply(env, { chatId, reply: finalReply, requestId, updatePk: eventPk }))();
-  const deliveryFailed = deliveries.some(d => d.state === 'FAILED');
-  const deliveryStatus = deliveryFailed ? 'DELIVERY_FAILED' : 'REPLY_SENT';
-  const deliveryError = deliveryFailed
-    ? String(deliveries.find(d => d.state === 'FAILED')?.error || 'DELIVERY_FAILED')
-    : '';
+  // ---- Record reply (log-only; caller receives final_reply) ----
+  const records = await t('record_reply', () => recordReply(env, { reply: finalReply, requestId }))();
 
-  // request_result row: durable final answer for replay (single writer).
-  // It is written AFTER delivery so its status reflects reality.
+  // request_result row: durable final answer for duplicate reuse.
   await upsertStateRows(env, [{
     idempotency_key: 'req|' + requestId,
     record_kind: 'request_result',
     correlation_id: correlationId,
     request_id: requestId,
-    status: deliveryStatus,
-    payload_json: JSON.stringify({ final_reply: finalReply, deliveries }).slice(0, 900),
-    error_code: deliveryError,
+    status: 'REPLY_RECORDED',
+    payload_json: JSON.stringify({ final_reply: finalReply, records }).slice(0, 900),
+    error_code: '',
     attempt_count: 1,
   }]);
 
-  await markEvent(env, eventPk, deliveryFailed ? 'DELIVERY_FAILED' : 'PROCESSED', deliveryError || null);
+  await markEvent(env, eventPk, 'PROCESSED', null);
   return {
     outcome: 'PROCESSED',
     request_id: requestId,
+    final_reply: finalReply,
     risk: risked.risk,
     blocked: risked.blocked,
     overall_status: toolOut.overall_status,
     memories_saved: keptMemories.length,
     state_rows_written: toolOut.state_rows.length + ceoStateRows.length,
-    deliveries,
+    records,
   };
 }
 // Workers AI migration verified: model is resolved from AI_MODEL.

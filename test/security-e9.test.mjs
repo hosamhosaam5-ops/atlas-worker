@@ -21,35 +21,42 @@ const waitingTask = {
   },
 };
 
-function run(message, source='telegram', founderId='5246182877', founderChatId='5246182877') {
+function run(message, source='muse_chat', founderId='founder-hash', founderIdentity='founder-hash') {
   return runCeoEngine({
     request_id: 'req_test_' + Math.random().toString(36).slice(2),
     correlation_id: 'corr_test',
     founder_message: message,
-    chat_id: founderChatId,
+    chat_id: 'founder',
     founder_id: founderId,
-    founder_chat_id: founderChatId,
+    founder_identity: founderIdentity,
     approval_source: source,
     reply: '',
-    state_rows: [waitingTask],
+    state_rows: [structuredClone(waitingTask)],
   }, { now: '2026-10-06T23:30:00.000Z', max_steps: 30 });
 }
 
-test('E9: verified Telegram founder explicit task approval grants only target task', () => {
+test('E9: verified founder explicit task approval via Muse chat grants only target task', () => {
   const out = run('أوافق task_approve_1');
   const row = out.state_rows.find(r => r.entity_type === 'task' && r.entity_id === 'task_approve_1');
   assert.equal(row?.status, 'READY');
   assert.ok(out.events.some(e => e.type === 'APPROVAL_GRANTED' && e.entity_id === 'task_approve_1'));
 });
 
-test('E9: bridge approval never changes approval state', () => {
-  const out = run('أوافق task_approve_1', 'bridge');
+test('E9: legacy telegram approval is rejected (Telegram cancelled 2026-12-15)', () => {
+  const out = run('أوافق task_approve_1', 'telegram');
   assert.ok(!out.state_rows.some(r => r.entity_type === 'task' && r.status === 'READY'));
   assert.ok(out.events.some(e => e.type === 'APPROVAL_REJECTED'));
 });
 
-test('E9: wrong Telegram founder id cannot approve', () => {
-  const out = run('أوافق task_approve_1', 'telegram', '999999', '5246182877');
+test('E9: founder-gated bridge/MCP approval with matching identity grants', () => {
+  for (const source of ['bridge', 'mcp']) {
+    const out = run('أوافق task_approve_1', source);
+    assert.ok(out.events.some(e => e.type === 'APPROVAL_GRANTED' && e.entity_id === 'task_approve_1'), source);
+  }
+});
+
+test('E9: wrong founder id cannot approve', () => {
+  const out = run('أوافق task_approve_1', 'muse_chat', 'other-hash', 'founder-hash');
   assert.ok(!out.state_rows.some(r => r.entity_type === 'task' && r.status === 'READY'));
   assert.ok(out.events.some(e => e.type === 'APPROVAL_REJECTED'));
 });
@@ -74,8 +81,8 @@ test('E6: bridge whitelist no longer exposes state or memory writes', () => {
   assert.equal(parseAndAuthorize({ operation: 'execute_ceo' }).whitelisted, true);
 });
 
-test('E7: bridge-like founder approval cannot become verified Telegram approval', () => {
-  const out = run('أوافق task_approve_1', 'bridge', '5246182877', '5246182877');
+test('E7: approval without configured founder identity fails closed', () => {
+  const out = run('أوافق task_approve_1', 'bridge', 'founder-hash', '');
   assert.ok(!out.state_rows.some(r => r.entity_type === 'task' && r.entity_id === 'task_approve_1' && r.status === 'READY'));
   assert.ok(out.events.some(e => e.type === 'APPROVAL_REJECTED'));
 });

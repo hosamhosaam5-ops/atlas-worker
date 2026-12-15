@@ -1,6 +1,7 @@
 // DAILY CEO REPORT — ported from backup workflow "ATLAS — Daily CEO Report" (iafLlZo56B93v4n0).
-// Same logic: Assemble Inputs → Build Report → Split Chunks → Sanitize For Html →
-// Send (MOCK delivery adapter) → Record Delivery → Save Report State (idempotent).
+// Assemble Inputs → Build Report → record durably (execution_state, status
+// RECORDED). Telegram cancelled 2026-12-15: the report is NOT sent anywhere;
+// it surfaces via MCP read_state and Muse chat.
 // Idempotency: report|YYYY-MM-DD (Riyadh) — a second run on the same day skips, exactly
 // like the backup's already_sent check.
 
@@ -24,7 +25,7 @@ export async function assembleInputs(env, adapters) {
   const RIYADH = 3 * 3600 * 1000;
   const date = new Date(Date.now() + RIYADH).toISOString().slice(0, 10);
   const reportId = 'report|' + date;
-  const alreadySent = state.some(r => r.idempotency_key === reportId && r.status === 'SENT');
+  const alreadySent = state.some(r => r.idempotency_key === reportId && ['SENT','RECORDED'].includes(r.status));
   return {
     state, zatca, pubs,
     assets: (assetsRaw || []).filter(r => Object.keys(r).length > 0),
@@ -144,17 +145,17 @@ export function sanitizeForHtml(items) {
   });
 }
 
-// ---- Record Delivery (ported from backup "Record Delivery") ----
-export function recordDelivery(sentMessageIds, reportId) {
-  const ids = (sentMessageIds || []).filter(Boolean);
-  if (ids.length === 0) return null;
+// ---- Record Report (durable log record; no external send) ----
+export function recordReport(chunks, reportId) {
+  const texts = (chunks || []).filter(t => typeof t === 'string' && t.length > 0);
+  if (texts.length === 0) return null;
   return {
     idempotency_key: reportId,
     record_kind: "atlas_report", correlation_id: "", action_id: "", tool: "daily_report",
-    status: "SENT",
-    payload_json: JSON.stringify({ report: { date: (reportId || "").slice(7), message_ids: ids, chunks: ids.length, sent_at: new Date().toISOString() } }).slice(0, 4000),
+    status: "RECORDED",
+    payload_json: JSON.stringify({ report: { date: (reportId || "").slice(7), chunks: texts, recorded_at: new Date().toISOString() } }).slice(0, 3900),
     error_code: "", attempt_count: 1, created_at: new Date().toISOString(), expires_at: "",
-    delivery_state: "SENT", message_key: reportId + "|msg|" + ids.join(","), chunk_index: 0, request_id: "",
+    delivery_state: "RECORDED", message_key: reportId + "|recorded", chunk_index: 0, request_id: "",
     entity_type: "report", entity_id: reportId, progress: 1, updated_at: new Date().toISOString()
   };
 }
@@ -178,43 +179,31 @@ export const defaultAdapters = {
 };
 
 // Orchestration with an atomic daily claim. Only one concurrent cron invocation
-// can create the report row; every other invocation exits before Telegram is called.
-export async function runDailyReport(env, adapters = defaultAdapters, deliveryAdapter) {
+// can create the report row; every other invocation exits before recording.
+export async function runDailyReport(env, adapters = defaultAdapters) {
   const input = await assembleInputs(env, adapters);
   const report = buildReport(input);
   const items = sanitizeForHtml(splitChunks(report));
   if (report.skip || items.length === 0) {
-    return { status: report.skip ? 'SKIPPED_ALREADY_SENT' : 'NO_CONTENT', report_id: report.report_id, chunks_sent: 0 };
+    return { status: report.skip ? 'SKIPPED_ALREADY_RECORDED' : 'NO_CONTENT', report_id: report.report_id, chunks_recorded: 0 };
   }
 
   const now = new Date().toISOString();
-  // The PRIMARY KEY on idempotency_key is the concurrency guard. Claim before send,
-  // not after send: simultaneous cron triggers cannot all pass a read-then-send check.
+  // The PRIMARY KEY on idempotency_key is the concurrency guard. Claim before recording,
+  // not after: simultaneous cron triggers cannot all pass a read-then-send check.
   const claim = await env.DB.prepare(
-    "INSERT OR IGNORE INTO execution_state (idempotency_key, record_kind, tool, status, payload_json, created_at, updated_at, delivery_state, entity_type, entity_id) VALUES (?, 'atlas_report', 'daily_report', 'SENDING', ?, ?, ?, 'SENDING', 'report', ? ) RETURNING idempotency_key"
-  ).bind(report.report_id, JSON.stringify({ report: { date: report.date, state: 'SENDING', claimed_at: now } }), now, now, report.report_id).first();
+    "INSERT OR IGNORE INTO execution_state (idempotency_key, record_kind, tool, status, payload_json, created_at, updated_at, delivery_state, entity_type, entity_id) VALUES (?, 'atlas_report', 'daily_report', 'RECORDING', ?, ?, ?, 'RECORDING', 'report', ? ) RETURNING idempotency_key"
+  ).bind(report.report_id, JSON.stringify({ report: { date: report.date, state: 'RECORDING', claimed_at: now } }), now, now, report.report_id).first();
   if (!claim) {
-    return { status: 'SKIPPED_DUPLICATE_OR_REVIEW', report_id: report.report_id, chunks_sent: 0 };
+    return { status: 'SKIPPED_DUPLICATE_OR_REVIEW', report_id: report.report_id, chunks_recorded: 0 };
   }
 
-  const chatId = env.FOUNDER_CHAT_ID || '5246182877';
-  const messageIds = [];
-  let sendErrors = 0;
-  for (const it of items) {
-    try {
-      const res = await deliveryAdapter.send(chatId, it.text, { parse_mode: 'HTML' });
-      if (res && res.message_id) messageIds.push(String(res.message_id));
-      else sendErrors++;
-    } catch (e) {
-      sendErrors++;
-    }
-  }
-  const finalStatus = messageIds.length === items.length ? 'SENT' : (messageIds.length > 0 ? 'PARTIAL' : 'DELIVERY_FAILED');
-  const deliveryRecord = recordDelivery(messageIds, report.report_id);
-  const payload = JSON.stringify({ report: { date: report.date, message_ids: messageIds, message_key: deliveryRecord?.message_key || report.report_id + '|msg|' + messageIds.join(','), chunks_total: items.length, chunks_sent: messageIds.length, send_errors: sendErrors, sent_at: new Date().toISOString(), stats: report.stats } });
+  const texts = items.map(it => it.text);
+  const reportRecord = recordReport(texts, report.report_id);
+  const payload = JSON.stringify({ report: { date: report.date, chunks: texts, chunks_total: items.length, recorded_at: new Date().toISOString(), stats: report.stats } }).slice(0, 3900);
   await env.DB.prepare(
-    "UPDATE execution_state SET status=?, payload_json=?, delivery_state=?, message_key=?, progress=?, updated_at=? WHERE idempotency_key=? AND status='SENDING'"
-  ).bind(finalStatus, payload, finalStatus, report.report_id + '|msg|' + messageIds.join(','), items.length ? messageIds.length / items.length : 0, new Date().toISOString(), report.report_id).run();
+    "UPDATE execution_state SET status='RECORDED', payload_json=?, delivery_state='RECORDED', message_key=?, progress=1, updated_at=? WHERE idempotency_key=? AND status='RECORDING'"
+  ).bind(payload, reportRecord?.message_key || report.report_id + '|recorded', new Date().toISOString(), report.report_id).run();
 
-  return { status: finalStatus, report_id: report.report_id, chunks_sent: messageIds.length, chunks_total: items.length, recorded: true, stats: report.stats };
+  return { status: 'RECORDED', report_id: report.report_id, chunks_recorded: items.length, chunks_total: items.length, recorded: true, sent: false, stats: report.stats };
 }

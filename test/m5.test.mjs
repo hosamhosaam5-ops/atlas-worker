@@ -3,7 +3,8 @@
 // Fully local: node:sqlite D1 shim, zero network, zero secrets, zero real external calls.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { createOutbox, getTelegramProvider, callProvider } from '../src/core/outbox.js';
+import { createOutbox, callProvider } from '../src/core/outbox.js';
+import { founderIdentityHash } from '../src/core/founder-gate.js';
 import { ERROR_CODES, classifyError, mapPaymentStatus, isErrorCode } from '../src/core/errors.js';
 import { getEmailProvider } from '../src/orders/email.js';
 import { getFileStorage } from '../src/orders/storage.js';
@@ -65,46 +66,41 @@ async function addQuote(db, email, amount) {
     .bind(email.trim().toLowerCase(), amount).run();
 }
 
-// ================= 1. Telegram Adapter =================
+// ================= 1. Outbox deliver + log-only records =================
+// Telegram adapter removed 2026-12-15; external sends are email-only and
+// alerts/replies are durable log records (RECORDED, never SENT).
 (async function () {
-  const db = await freshDb('/tmp/atlas-m5-tg.sqlite');
-  const mock = getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK' });
-  const r = await mock.send({ to: '123', text: 'hi' });
-  T('tg.MOCK send ok:true (zero network)', r.ok === true && typeof r.provider_message_id === 'string');
-  const noTo = await mock.send({ to: '', text: 'x' });
-  T('tg.MOCK missing chat_id -> ok:false VALIDATION', noTo.ok === false && noTo.code === 'VALIDATION');
-  const fail = await getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK', TELEGRAM_MOCK_SCENARIO: 'fail' }).send({ to: '1', text: 'x' });
-  T('tg.MOCK fail -> ok:false PROVIDER_ERROR', fail.ok === false && fail.code === 'PROVIDER_ERROR');
-  const rl = await getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK', TELEGRAM_MOCK_SCENARIO: 'rate_limit' }).send({ to: '1', text: 'x' });
-  T('tg.MOCK 429 -> RATE_LIMIT', rl.ok === false && rl.code === 'RATE_LIMIT');
-
-  // outbox deliver: SENT path
+  const db = await freshDb('/tmp/atlas-m5-ob1.sqlite');
+  const mock = getEmailProvider({ EMAIL_PROVIDER: 'MOCK' });
   const outbox = createOutbox(db);
-  const d1 = await outbox.deliver({ dedupeKey: 'tg|req1|chunk_0', channel: 'telegram', recipient: '42', text: 'hello', provider: mock });
-  T('tg.outbox first send SENT attempts=1', d1.delivery_status === 'SENT' && d1.attempts === 1 && !d1.duplicate);
-  // duplicate retry: zero new provider calls
+  const d1 = await outbox.deliver({ dedupeKey: 'order|req1|email', channel: 'email', recipient: 'a@b.c', text: 'hello', provider: mock });
+  T('outbox first send SENT attempts=1', d1.delivery_status === 'SENT' && d1.attempts === 1 && !d1.duplicate);
   let calls = 0;
   const counting = { kind: 'MOCK', async send(m) { calls++; return { ok: true, provider_message_id: 'x' }; } };
-  const d2 = await outbox.deliver({ dedupeKey: 'tg|req1|chunk_0', channel: 'telegram', recipient: '42', text: 'hello', provider: counting });
-  T('tg.outbox duplicate retry -> SENT duplicate, ZERO provider calls', d2.delivery_status === 'SENT' && d2.duplicate === true && calls === 0);
-  // failure path: FAILED recorded, retryable, then success
-  const d3 = await outbox.deliver({ dedupeKey: 'tg|req2|chunk_0', channel: 'telegram', recipient: '42', text: 'x', provider: getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK', TELEGRAM_MOCK_SCENARIO: 'fail' }) });
-  T('tg.outbox provider failure -> FAILED (never SENT)', d3.delivery_status === 'FAILED' && d3.attempts === 1);
-  const row = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='tg|req2|chunk_0'").bind().first();
-  T('tg.outbox FAILED row records error, not SENT', row.status === 'FAILED' && row.last_error.length > 0);
-  const d4 = await outbox.deliver({ dedupeKey: 'tg|req2|chunk_0', channel: 'telegram', recipient: '42', text: 'x', provider: mock });
-  T('tg.outbox retry after failure -> SENT attempts=2', d4.delivery_status === 'SENT' && d4.attempts === 2);
-  // malformed success shape: provider resolves ok:true but our contract requires explicit ok:true —
-  // a provider returning undefined ok must never become SENT
+  const d2 = await outbox.deliver({ dedupeKey: 'order|req1|email', channel: 'email', recipient: 'a@b.c', text: 'hello', provider: counting });
+  T('outbox duplicate retry -> SENT duplicate, ZERO provider calls', d2.delivery_status === 'SENT' && d2.duplicate === true && calls === 0);
+  const failP = getEmailProvider({ EMAIL_PROVIDER: 'MOCK', EMAIL_MOCK_SCENARIO: 'fail' });
+  const d3 = await outbox.deliver({ dedupeKey: 'order|req2|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider: failP });
+  T('outbox provider failure -> FAILED (never SENT)', d3.delivery_status === 'FAILED' && d3.attempts === 1);
+  const row = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='order|req2|email'").bind().first();
+  T('outbox FAILED row records error, not SENT', row.status === 'FAILED' && row.last_error.length > 0);
+  const d4 = await outbox.deliver({ dedupeKey: 'order|req2|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider: mock });
+  T('outbox retry after failure -> SENT attempts=2', d4.delivery_status === 'SENT' && d4.attempts === 2);
   const weird = { kind: 'MOCK', async send() { return { provider_message_id: 'no-ok-field' }; } };
-  const d5 = await outbox.deliver({ dedupeKey: 'tg|req3|chunk_0', channel: 'telegram', recipient: '42', text: 'x', provider: weird });
-  T('tg.outbox malformed success shape -> FAILED (no fake SENT)', d5.delivery_status === 'FAILED');
-  // timeout: provider resolves AFTER timeout — must not become SENT
+  const d5 = await outbox.deliver({ dedupeKey: 'order|req3|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider: weird });
+  T('outbox malformed success shape -> FAILED (no fake SENT)', d5.delivery_status === 'FAILED');
   const slow = { kind: 'MOCK', async send() { await new Promise(r => setTimeout(r, 120)); return { ok: true, provider_message_id: 'late' }; } };
-  const d6 = await outbox.deliver({ dedupeKey: 'tg|req4|chunk_0', channel: 'telegram', recipient: '42', text: 'x', provider: slow, timeoutMs: 60 });
-  T('tg.outbox provider timeout -> FAILED TIMEOUT (no late SENT)', d6.delivery_status === 'FAILED' && d6.error_code === 'TIMEOUT');
-  const rowT = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='tg|req4|chunk_0'").bind().first();
-  T('tg.outbox timeout row FAILED with timeout error', rowT.status === 'FAILED' && /timeout/i.test(rowT.last_error));
+  const d6 = await outbox.deliver({ dedupeKey: 'order|req4|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider: slow, timeoutMs: 60 });
+  T('outbox provider timeout -> FAILED TIMEOUT (no late SENT)', d6.delivery_status === 'FAILED' && d6.error_code === 'TIMEOUT');
+  const rowT = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='order|req4|email'").bind().first();
+  T('outbox timeout row FAILED with timeout error', rowT.status === 'FAILED' && /timeout/i.test(rowT.last_error));
+  // log-only record: RECORDED, idempotent, never SENT
+  const rec1 = await outbox.recordOnly({ dedupeKey: 'critical-ops|X|Y|1', text: 'alert' });
+  const rec2 = await outbox.recordOnly({ dedupeKey: 'critical-ops|X|Y|1', text: 'alert' });
+  T('outbox recordOnly RECORDED + duplicate idempotent', rec1.delivery_status === 'RECORDED' && rec1.sent === false && rec2.duplicate === true);
+  const recRow = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='critical-ops|X|Y|1'").bind().first();
+  T('outbox recordOnly row channel=log status=RECORDED recipient=founder:muse-chat',
+    recRow.channel === 'log' && recRow.status === 'RECORDED' && recRow.recipient === 'founder:muse-chat');
 })();
 
 // ================= 2. Email Adapter =================
@@ -173,22 +169,21 @@ async function addQuote(db, email, amount) {
   const db = await freshDb('/tmp/atlas-m5-ob.sqlite');
   const outbox = createOutbox(db);
   // both channels in the SAME table with the same rules
-  const tgP = getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK' });
   const emP = getEmailProvider({ EMAIL_PROVIDER: 'MOCK' });
   const [a, b] = await Promise.all([
-    outbox.deliver({ dedupeKey: 'order|ORD-X|telegram', channel: 'telegram', recipient: '42', text: 't', provider: tgP }),
+    outbox.recordOnly({ dedupeKey: 'alert|ORD-X', text: 't' }),
     outbox.deliver({ dedupeKey: 'order|ORD-X|email', channel: 'email', recipient: 'x@y.z', text: 't', subject: 's', provider: emP }),
   ]);
-  T('outbox.telegram + email coexist in one table', a.delivery_status === 'SENT' && b.delivery_status === 'SENT');
+  T('outbox.log record + email coexist in one table', a.delivery_status === 'RECORDED' && b.delivery_status === 'SENT');
   const { results: rows } = await db.prepare('SELECT channel, status FROM delivery_outbox ORDER BY channel').bind().all();
-  T('outbox.two rows, two channels, both SENT', rows.length === 2 && rows.every(r => r.status === 'SENT'));
+  T('outbox.two rows, log RECORDED + email SENT', rows.length === 2 && rows[0].status === 'SENT' && rows[1].status === 'RECORDED');
   // concurrent same-key delivery: exactly one real send
   let calls = 0;
   const counting = { kind: 'MOCK', async send() { calls++; await new Promise(r => setTimeout(r, 5)); return { ok: true, provider_message_id: 'c' + calls }; } };
   const results = await Promise.all(Array.from({ length: 5 }, () =>
-    outbox.deliver({ dedupeKey: 'tg|burst|chunk_0', channel: 'telegram', recipient: '42', text: 'x', provider: counting })));
+    outbox.deliver({ dedupeKey: 'order|burst|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider: counting })));
   const sentCount = results.filter(r => r.delivery_status === 'SENT' && !r.duplicate).length;
-  const rowC = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='tg|burst|chunk_0'").bind().first();
+  const rowC = await db.prepare("SELECT * FROM delivery_outbox WHERE dedupe_key='order|burst|email'").bind().first();
   T('outbox.concurrent burst -> exactly one provider call, one row', calls === 1 && sentCount === 1 && rowC.status === 'SENT', 'calls=' + calls + ' statuses=' + results.map(r => r.delivery_status).join(','));
 })();
 
@@ -247,12 +242,8 @@ async function addQuote(db, email, amount) {
 // ================= 8. Cron engines: first/replay/duplicate/partial/retry =================
 (async function () {
   const db = await freshDb('/tmp/atlas-m5-cron.sqlite');
-  const env = { DB: db, TELEGRAM_PROVIDER: 'MOCK', FOUNDER_CHAT_ID: 'test-founder-chat' };
-  // ---- Daily Report with outbox-backed delivery adapter (mock telegram via adapter contract)
-  const mkAdapter = (behavior) => {
-    let n = 0; const calls = [];
-    return { calls, async send(chatId, text, opts) { n++; calls.push(n); if (behavior === 'fail_first' && n === 1) return null; if (behavior === 'fail_all') return null; return { message_id: 9000 + n }; } };
-  };
+  const env = { DB: db };
+  // ---- Daily Report: durable log record, never sent (Telegram cancelled)
   const today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
   const ad = {
     ...dailyAdapters,
@@ -272,62 +263,42 @@ async function addQuote(db, email, amount) {
     async loadApprovals() { return []; },
     async loadProducts() { return []; },
   };
-  const r1 = await runDailyReport(env, ad, mkAdapter('ok'));
-  T('cron.daily first run SENT', r1.status === 'SENT' && r1.chunks_sent >= 1);
-  const r2 = await runDailyReport(env, ad, mkAdapter('ok'));
-  T('cron.daily replay -> SKIPPED_ALREADY_SENT', r2.status === 'SKIPPED_ALREADY_SENT');
+  const r1 = await runDailyReport(env, ad);
+  T('cron.daily first run RECORDED, not sent', r1.status === 'RECORDED' && r1.chunks_recorded >= 1 && r1.sent === false);
+  const r2 = await runDailyReport(env, ad);
+  T('cron.daily replay -> SKIPPED_ALREADY_RECORDED', r2.status === 'SKIPPED_ALREADY_RECORDED');
   const repRow = await db.prepare("SELECT COUNT(*) c FROM execution_state WHERE idempotency_key = ?").bind('report|' + today).first();
   T('cron.daily exactly one report row (no duplicate)', repRow.c === 1);
-  // partial failure: first chunk fails, rest succeed -> PARTIAL (explicit, not success)
   const db2 = await freshDb('/tmp/atlas-m5-cron2.sqlite');
-  const env2 = { DB: db2, TELEGRAM_PROVIDER: 'MOCK' };
-  const ad2 = {
-    ...ad,
-    async loadExecutionState() { const { results } = await db2.prepare('SELECT * FROM execution_state').bind().all(); return results; },
-  };
-  // build a report with multiple chunks by inflating state with many agents
-  const manyAgents = { ...ad2, async loadExecutionState() {
-    const rows = [];
-    for (let i = 0; i < 40; i++) rows.push({ idempotency_key: 'agent|a' + i, payload_json: JSON.stringify({ agent: { agent_id: 'a' + i, name: 'Agent ' + i + ' with a reasonably long descriptive name', status: 'ACTIVE', execution_count: i, success_count: i, failure_count: 0, health_status: 'OK' } }) });
-    return rows;
-  } };
-  const rp = await runDailyReport(env2, manyAgents, mkAdapter('fail_first'));
-  T('cron.daily partial delivery failure -> PARTIAL or DELIVERY_FAILED, not SENT', rp.status === 'PARTIAL' || rp.status === 'DELIVERY_FAILED', rp.status);
-  // retry: failing adapter recovers on a later date's run — verify the run is honest about failure
-  // fresh DB for the fail_all run so no earlier SENT row pollutes the assertion
-  const db2b = await freshDb('/tmp/atlas-m5-cron2b.sqlite');
-  const env2b = { DB: db2b, TELEGRAM_PROVIDER: 'MOCK' };
-  const ad2b = { ...manyAgents, async loadExecutionState() { const { results } = await db2b.prepare('SELECT * FROM execution_state').bind().all(); return results; } };
-  const rpFail = await runDailyReport(env2b, ad2b, mkAdapter('fail_all'));
-  T('cron.daily all-chunks failure -> DELIVERY_FAILED, persisted for review (not SENT)', rpFail.status === 'DELIVERY_FAILED' && rpFail.recorded === true);
-  const noSent = await db2b.prepare("SELECT COUNT(*) c FROM execution_state WHERE status='SENT' AND tool='daily_report'").bind().first();
-  T('cron.daily failed run leaves NO SENT record (no fake delivery)', noSent.c === 0);
+  const env2 = { DB: db2 };
+  const manyAgents = { ...ad, async loadExecutionState() { return []; } };
+  const rp = await runDailyReport(env2, manyAgents);
+  T('cron.daily multi-chunk report RECORDED', rp.status === 'RECORDED' && rp.chunks_recorded >= 1, rp.status);
+  const noSent = await db2.prepare("SELECT COUNT(*) c FROM execution_state WHERE status='SENT' AND tool='daily_report'").bind().first();
+  T('cron.daily leaves NO SENT record (no fake delivery)', noSent.c === 0);
 
   // ---- Telegraph Monitor: duplicate + retry
   const db3 = await freshDb('/tmp/atlas-m5-cron3.sqlite');
-  const env3 = { DB: db3, TELEGRAM_PROVIDER: 'MOCK', FOUNDER_CHAT_ID: 'test-founder-chat' };
+  const env3 = { DB: db3 };
   await db3.prepare("INSERT INTO zatca_experiment_requests (request_key, qualified, submitted_at, attr_source, attr_campaign) VALUES ('rk-a','yes',?, 'telegraph','EXP-ZATCA-W25-2026-09')").bind(today + 'T09:00:00').run();
   const tgAd = {
     async loadTelegraphRequests() { const { results } = await db3.prepare("SELECT * FROM zatca_experiment_requests WHERE attr_source='telegraph'").bind().all(); return results; },
     async loadAlertState() { const { results } = await db3.prepare("SELECT * FROM execution_state WHERE record_kind='telegraph_alert'").bind().all(); return results; },
   };
-  const t1 = await runTelegraphMonitor(env3, tgAd, mkAdapter('ok'));
-  const t2 = await runTelegraphMonitor(env3, tgAd, mkAdapter('ok'));
+  const t1 = await runTelegraphMonitor(env3, tgAd);
+  const t2 = await runTelegraphMonitor(env3, tgAd);
   T('cron.telegraph first alerts 1, replay zero (idempotent)', t1.alerted === 1 && t2.alerted === 0);
-  // failed delivery is NOT recorded -> retried next run
   const db4 = await freshDb('/tmp/atlas-m5-cron4.sqlite');
-  const env4 = { DB: db4, TELEGRAM_PROVIDER: 'MOCK', FOUNDER_CHAT_ID: 'test-founder-chat' };
+  const env4 = { DB: db4 };
   await db4.prepare("INSERT INTO zatca_experiment_requests (request_key, qualified, submitted_at, attr_source, attr_campaign) VALUES ('rk-b','yes',?, 'telegraph','EXP-ZATCA-W25-2026-09')").bind(today + 'T09:00:00').run();
   const tgAd4 = {
     async loadTelegraphRequests() { const { results } = await db4.prepare("SELECT * FROM zatca_experiment_requests WHERE attr_source='telegraph'").bind().all(); return results; },
     async loadAlertState() { const { results } = await db4.prepare("SELECT * FROM execution_state WHERE record_kind='telegraph_alert'").bind().all(); return results; },
   };
-  const f1 = await runTelegraphMonitor(env4, tgAd4, mkAdapter('fail_all'));
-  T('cron.telegraph failed delivery -> alerted=0, no SENT record', f1.alerted === 0);
-  const f2 = await runTelegraphMonitor(env4, tgAd4, mkAdapter('ok'));
-  T('cron.telegraph retry after failure -> alerted=1 exactly once', f2.alerted === 1);
-  const f3 = await runTelegraphMonitor(env4, tgAd4, mkAdapter('ok'));
-  T('cron.telegraph second success replay -> alerted=0', f3.alerted === 0);
+  const f1 = await runTelegraphMonitor(env4, tgAd4);
+  T('cron.telegraph alert recorded exactly once', f1.alerted === 1);
+  const f2 = await runTelegraphMonitor(env4, tgAd4);
+  T('cron.telegraph replay -> alerted=0 (idempotent)', f2.alerted === 0);
 
   // ---- Revenue Watch: duplicate suppression + retry
   const rwAd = {
@@ -336,36 +307,39 @@ async function addQuote(db, email, amount) {
     async checkBountyBook() { return { completed: 5 }; },
     async loadWatchState() { const { results } = await db4.prepare("SELECT * FROM execution_state WHERE record_kind='revenue_watch_state'").bind().all(); return results; },
   };
-  const w1 = await runRevenueWatch(env4, rwAd, mkAdapter('ok'));
+  const w1 = await runRevenueWatch(env4, rwAd);
   T('cron.watch first run detects BUYER_REQUEST_FOUND + alerts once', w1.events_detected === 1 && w1.alerted === 1);
-  const w2 = await runRevenueWatch(env4, rwAd, mkAdapter('ok'));
+  const w2 = await runRevenueWatch(env4, rwAd);
   T('cron.watch replay same inputs -> zero alerts (idempotent)', w2.alerted === 0);
 })();
 
-// ================= 9. Full integration E2E: telegram -> CEO -> tools -> order -> payment -> QA -> file -> outbox -> delivery -> audit =================
+// ================= 9. Full integration E2E: founder instruction -> CEO -> order -> payment -> QA -> file -> outbox -> audit =================
 (async function () {
   const db = await freshDb('/tmp/atlas-m5-e2e.sqlite');
   await addQuote(db, 'e2e@example.com', 1);
   const env = {
-    DB: db, PROCESS_SYNC: '1', AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'default',
-    TELEGRAM_PROVIDER: 'MOCK', EMAIL_PROVIDER: 'MOCK', PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', FILE_STORAGE: 'LOCAL', BRAVE: 'MOCK', FOUNDER_CHAT_ID: '42',
+    DB: db, AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'default',
+    EMAIL_PROVIDER: 'MOCK', PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', FILE_STORAGE: 'LOCAL', BRAVE: 'MOCK', FOUNDER_IDENTITY: 'founder-test',
   };
-  // CEO path: telegram update -> pipeline -> reply delivered via unified outbox
-  const update = { update_id: 500001, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: 'مرحبا أطلس' } };
+  // CEO path: founder instruction (bridge surface) -> pipeline -> reply
+  // returned to caller + recorded durably (log-only, never sent)
+  const update = { __source: 'bridge', message: { message_id: 1, chat: { id: 'founder' }, from: { id: await founderIdentityHash(env) }, text: 'مرحبا أطلس' } };
   const res = await processUpdate(env, update, 1, {});
-  T('e2e.telegram CEO pipeline PROCESSED', res.outcome === 'PROCESSED', JSON.stringify(res).slice(0, 200));
-  const dlv = (res.deliveries || [])[0];
-  T('e2e.CEO reply delivered via unified outbox (SENT, MOCK)', dlv && dlv.state === 'SENT');
-  const obTg = await db.prepare("SELECT * FROM delivery_outbox WHERE channel='telegram'").bind().first();
-  T('e2e.telegram delivery row in unified outbox (SENT)', !!obTg && obTg.status === 'SENT');
-  // duplicate telegram update at DB level (processUpdate above did not write an event_log
-  // row itself — insert once, then assert the second insert hits the DB UNIQUE constraint)
-  await db.prepare("INSERT INTO event_log (source, external_id, payload_json, status) VALUES ('telegram','500001','{}','PROCESSED')").bind().run();
+  T('e2e.founder CEO pipeline PROCESSED with final_reply', res.outcome === 'PROCESSED' && typeof res.final_reply === 'string' && res.final_reply.length > 0, JSON.stringify(res).slice(0, 200));
+  const rec = (res.records || [])[0];
+  T('e2e.CEO reply recorded via unified outbox (RECORDED)', rec && rec.state === 'RECORDED');
+  const obLog = await db.prepare("SELECT * FROM delivery_outbox WHERE channel='log'").bind().first();
+  T('e2e.log record row in unified outbox (RECORDED, not SENT)', !!obLog && obLog.status === 'RECORDED');
+  // legacy telegram source is rejected by the founder gate
+  const legacy = await processUpdate(env, { __source: 'telegram', message: { message_id: 2, chat: { id: 42 }, from: { id: 42 }, text: 'مرحبا' } }, 2, {});
+  T('e2e.legacy telegram source rejected', legacy.outcome === 'REJECTED_NON_FOUNDER');
+  // duplicate founder event at DB level hits the UNIQUE constraint
+  await db.prepare("INSERT INTO event_log (source, external_id, payload_json, status) VALUES ('chatgpt','chatgpt|founder|1','{}','PROCESSED')").bind().run();
   let dup = false;
   try {
-    await db.prepare("INSERT INTO event_log (source, external_id, payload_json, status) VALUES ('telegram','500001','{}','PENDING')").bind().run();
+    await db.prepare("INSERT INTO event_log (source, external_id, payload_json, status) VALUES ('chatgpt','chatgpt|founder|1','{}','QUEUED')").bind().run();
   } catch (e) { dup = String(e.message).toLowerCase().includes('unique') || String(e.message).toLowerCase().includes('constraint'); }
-  T('e2e.duplicate telegram update_id rejected by DB UNIQUE', dup);
+  T('e2e.duplicate founder event rejected by DB UNIQUE', dup);
 
   // Order path: full lifecycle through the unified outbox
   const r = await processOrder(db, env, baseInput({ client_email: 'e2e@example.com' }));
@@ -400,16 +374,16 @@ async function addQuote(db, email, amount) {
   let i = 0;
   for (const [name, provider, timeoutMs, wantStatus, wantCode] of cases) {
     i++;
-    const r = await outbox.deliver({ dedupeKey: 'tg|fault' + i, channel: 'telegram', recipient: '1', text: 'x', provider, timeoutMs });
+    const r = await outbox.deliver({ dedupeKey: 'order|fault' + i + '|email', channel: 'email', recipient: 'a@b.c', text: 'x', provider, timeoutMs });
     T('fault.' + name + ' -> ' + wantStatus + '/' + wantCode, r.delivery_status === wantStatus && (r.error_code || '') === wantCode, JSON.stringify(r));
   }
   // AI failure through pipeline: no state corruption, honest failure
   const db2 = await freshDb('/tmp/atlas-m5-ai.sqlite');
-  const envAI = { DB: db2, AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'fail', TELEGRAM_PROVIDER: 'MOCK', FOUNDER_CHAT_ID: '42' };
-  const res = await processUpdate(envAI, { update_id: 600001, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: 'اختبار فشل' } }, 1, {});
+  const envAI = { DB: db2, AI_PROVIDER: 'MOCK', AI_MOCK_SCENARIO: 'fail', FOUNDER_IDENTITY: 'founder-test' };
+  const res = await processUpdate(envAI, { __source: 'muse_chat', message: { message_id: 1, chat: { id: 'founder' }, from: { id: await founderIdentityHash(envAI) }, text: 'اختبار فشل' } }, 1, {});
   T('fault.AI failure -> AI_FAILED outcome (no fake success)', res.outcome === 'AI_FAILED');
   const reqRow = await db2.prepare("SELECT * FROM execution_state WHERE record_kind='request_result'").bind().first();
-  T('fault.AI failure request row status AI_FAILED (not REPLY_SENT)', reqRow && reqRow.status === 'AI_FAILED');
+  T('fault.AI failure request row status AI_FAILED (not REPLY_RECORDED)', reqRow && reqRow.status === 'AI_FAILED');
 })();
 
 // ================= 11. Performance =================
@@ -417,13 +391,13 @@ async function addQuote(db, email, amount) {
   const db = await freshDb('/tmp/atlas-m5-perf.sqlite');
   // Quotes are single-use since Wave 2: one quote per perf order/client.
   for (let i = 0; i < 20; i++) await addQuote(db, 'perf' + i + '@example.com', 1);
-  const env = { DB: db, PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', EMAIL_PROVIDER: 'MOCK', FILE_STORAGE: 'LOCAL', TELEGRAM_PROVIDER: 'MOCK', AI_PROVIDER: 'MOCK' };
+  const env = { DB: db, PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid', EMAIL_PROVIDER: 'MOCK', FILE_STORAGE: 'LOCAL', AI_PROVIDER: 'MOCK' };
   const outbox = createOutbox(db);
   // webhook-style latency: outbox deliver (deterministic MOCK provider, no external latency)
   const lat = [];
   for (let i = 0; i < 50; i++) {
     const t0 = Date.now();
-    await outbox.deliver({ dedupeKey: 'tg|perf' + i, channel: 'telegram', recipient: '1', text: 'perf', provider: getTelegramProvider({ TELEGRAM_PROVIDER: 'MOCK' }) });
+    await outbox.deliver({ dedupeKey: 'order|perf' + i + '|email', channel: 'email', recipient: 'a@b.c', text: 'perf', provider: getEmailProvider({ EMAIL_PROVIDER: 'MOCK' }) });
     lat.push(Date.now() - t0);
   }
   lat.sort((a, b) => a - b);

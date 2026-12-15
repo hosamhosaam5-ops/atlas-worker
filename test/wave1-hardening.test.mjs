@@ -1,33 +1,40 @@
-// Wave 1 hardening (founder-approved batch, 2026-12-14): founder-only
-// Telegram gate, CSV formula-injection neutralization, exact BigInt payment
+// Wave 1 hardening (founder-approved batch, 2026-12-14) + founder gate
+// rewired 2026-12-15 (Telegram cancelled): CSV formula-injection
+// neutralization, exact BigInt payment
 // amount comparison, and money-constant deduplication with unchanged values.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { telegramFounderGate } from '../src/core/founder-gate.js';
+import { founderGate, founderIdentityHash, getFounderIdentity } from '../src/core/founder-gate.js';
 import { neutralizeCsvFormula } from '../src/core/csv-safety.js';
 import { ATLAS_PAY_TO_WALLET, BASE_USDC_CONTRACT, usdcToBaseUnits, baseUnitsToUsdc } from '../src/core/money.js';
 import { buildCleanCSV } from '../src/orders/intake.js';
 import { serializeCsv } from '../src/data-cleaning/engine.js';
 import { evaluatePayment, WALLET, USDC_CONTRACT } from '../src/orders/payment.js';
 
-const founderEnv = { FOUNDER_CHAT_ID: '424242' };
-const tgUpdate = (fromId, chatId) => ({ update_id: 1, message: { message_id: 1, from: { id: fromId }, chat: { id: chatId }, text: 'hi' } });
-
-test('telegram gate allows only the founder private chat', () => {
-  assert.deepEqual(telegramFounderGate(founderEnv, tgUpdate(424242, 424242)), { allowed: true, reason: 'FOUNDER' });
-  assert.equal(telegramFounderGate(founderEnv, tgUpdate(999, 999)).allowed, false);
-  // Founder speaking in a group chat is not the founder private channel.
-  assert.equal(telegramFounderGate(founderEnv, tgUpdate(424242, -100123)).allowed, false);
-  // Someone else in a chat whose id collides with the founder id is rejected.
-  assert.equal(telegramFounderGate(founderEnv, tgUpdate(999, 424242)).allowed, false);
-  assert.equal(telegramFounderGate(founderEnv, { message: { text: 'hi' } }).allowed, false);
+const founderEnv = { FOUNDER_OAUTH_SUB: 'founder-sub-test' };
+const founderUpdate = async (source, env = founderEnv) => ({
+  __source: source,
+  message: { message_id: 1, from: { id: await founderIdentityHash(env) }, chat: { id: 'founder' }, text: 'hi' },
 });
 
-test('telegram gate fails closed when FOUNDER_CHAT_ID is missing', () => {
-  assert.deepEqual(telegramFounderGate({}, tgUpdate(424242, 424242)),
-    { allowed: false, reason: 'FOUNDER_CHAT_ID_NOT_CONFIGURED' });
-  assert.equal(telegramFounderGate({ FOUNDER_CHAT_ID: '  ' }, tgUpdate(1, 1)).allowed, false);
+test('founder gate allows only authenticated founder surfaces with matching identity hash', async () => {
+  for (const source of ['bridge', 'mcp', 'muse_chat']) {
+    assert.equal((await founderGate(founderEnv, await founderUpdate(source))).allowed, true, source);
+  }
+  // Legacy Telegram source is rejected even with the right identity.
+  assert.equal((await founderGate(founderEnv, await founderUpdate('telegram'))).allowed, false);
+  assert.equal((await founderGate(founderEnv, { message: { text: 'hi' } })).allowed, false);
+  const wrong = await founderUpdate('bridge', { FOUNDER_OAUTH_SUB: 'someone-else' });
+  assert.equal((await founderGate(founderEnv, wrong)).allowed, false);
+});
+
+test('founder gate fails closed when founder identity is missing; FOUNDER_IDENTITY overrides', async () => {
+  assert.deepEqual(await founderGate({}, await founderUpdate('bridge')),
+    { allowed: false, reason: 'FOUNDER_IDENTITY_NOT_CONFIGURED' });
+  assert.equal(getFounderIdentity({ FOUNDER_IDENTITY: ' override ', FOUNDER_OAUTH_SUB: 'sub' }), 'override');
+  assert.equal(getFounderIdentity({ FOUNDER_OAUTH_SUB: 'sub' }), 'sub');
+  assert.equal(getFounderIdentity({}), '');
 });
 
 test('csv formula injection is neutralized in string cells only', () => {

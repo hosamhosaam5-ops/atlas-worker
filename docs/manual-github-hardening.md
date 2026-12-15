@@ -48,9 +48,10 @@ that have served their purpose instead of deleting history, e.g. the
 `d1-apply-0006`, `d1-mark-stale`, `d1-rollback-stale`, trial/cleanup and
 probe workflows once their evidence is recorded in
 `docs/migrations-state.md`. Keep: `atlas-tests`, `ci`, `production-deploy`,
-`atlas-worker-deploy`, `d1-backup`, and the failure-alert workflow (added
-manually at the end of Waves 1–3, with repository secrets
-`TELEGRAM_BOT_TOKEN` and `FOUNDER_CHAT_ID` — postponed, do not do yet).
+`atlas-worker-deploy`, and `d1-backup`. The planned Telegram failure-alert
+workflow is **cancelled** (founder order 2026-12-15: Telegram cancelled,
+Muse appointed CEO/developer, founder channel = Muse chat) — do not
+create it and do not add Telegram repository secrets.
 
 ## 4. What Wave 2 did NOT change
 

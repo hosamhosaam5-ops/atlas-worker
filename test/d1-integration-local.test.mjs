@@ -51,7 +51,6 @@ function makeEnv() {
     PAYMENT_MOCK_SCENARIO: 'valid',
     EMAIL_PROVIDER: 'MOCK',
     EMAIL_MOCK_SCENARIO: 'success',
-    TELEGRAM_PROVIDER: 'MOCK',
     FILE_STORAGE: 'D1',
   };
   // Same schema files, same order as atlas-isolated-d1-integration.yml.

@@ -398,19 +398,20 @@ export function runCeoEngine(input, opts) {
   activeGoals.forEach(function (g) { activeGoalIds[g.goal_id] = true; if (g.status === 'APPROVED') { g.status = 'ACTIVE'; g.last_updated_at = now; } });
 
   // 5. Approval Gate
-  // Approval is valid only when the request originated from the verified Telegram path
-  // and the Telegram sender matches the server-side founder identity.
+  // Approval is valid only from an authenticated founder surface (bridge /
+  // MCP founder gate / Muse chat relay) presenting the founder identity.
+  // Telegram approvals are cancelled (founder order 2026-12-15).
   var negativeApproval = /(?:غير\s+موافق|لا\s+أوافق|disapprove)/i.test(founderMessage);
   var approvalMsg = founderMessage.match(/(?:^|\s)(?:أوافق|موافق|نعم\s+أوافق|approve)\s*(?:على)?(?:\s+([a-zA-Z0-9_:-]+))?(?:\s|$)/i);
   var approvalSource = String(input.approval_source || '');
   var founderId = String(input.founder_id || '');
-  var founderChatId = String(input.founder_chat_id || '');
+  var founderIdentity = String(input.founder_identity || '');
   if (negativeApproval) {
     pushEvent('APPROVAL_REJECTED', null, 'REJECTED', 'negative approval phrase');
   } else if (approvalMsg) {
     var targetId = approvalMsg[1] ? approvalMsg[1].trim() : null;
-    if (approvalSource !== 'telegram' || !founderChatId || founderId !== founderChatId) {
-      pushEvent('APPROVAL_REJECTED', targetId, 'REJECTED', 'approval requires verified Telegram founder identity');
+    if (['bridge','mcp','muse_chat'].indexOf(approvalSource) === -1 || !founderIdentity || founderId !== founderIdentity) {
+      pushEvent('APPROVAL_REJECTED', targetId, 'REJECTED', 'approval requires verified founder identity via Muse chat / MCP / bridge');
     } else if (!targetId) {
       pushEvent('APPROVAL_REJECTED', null, 'REJECTED', 'explicit task id required; collective approval is disabled');
     } else {
@@ -421,8 +422,8 @@ export function runCeoEngine(input, opts) {
         t.status = 'READY'; syncRow(t, 'READY');
         t.updated_at = now;
         emitRow({ entity_type: 'task', entity_id: t.task_id, correlation_id: corr, status: 'READY', progress: 0, created_at: t.created_at, updated_at: now, task: t });
-        pushEvent('APPROVAL_GRANTED', t.task_id, 'READY', 'verified Telegram founder approval');
-        emitDecision({ goal_id: t.goal_id, task_id: t.task_id, question: 'Approval granted by founder', selected_option: 'APPROVE', reason: 'verified Telegram founder message', confidence: 1, risk: 'LOW', requires_approval: true, approved: true });
+        pushEvent('APPROVAL_GRANTED', t.task_id, 'READY', 'verified founder approval');
+        emitDecision({ goal_id: t.goal_id, task_id: t.task_id, question: 'Approval granted by founder', selected_option: 'APPROVE', reason: 'verified founder message', confidence: 1, risk: 'LOW', requires_approval: true, approved: true });
         granted = true;
       });
       if (!granted) pushEvent('APPROVAL_REJECTED', targetId, 'REJECTED', 'target task is not WAITING_APPROVAL');

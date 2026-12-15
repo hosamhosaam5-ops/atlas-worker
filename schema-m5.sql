@@ -1,12 +1,13 @@
 -- ATLAS Worker — M5 additions: unified outbox + global failure taxonomy.
--- The delivery_outbox table is shared by ALL channels (email + telegram + cron alerts).
+-- The delivery_outbox table is shared by email sends and log-only alert
+-- records (channel 'log', status RECORDED; Telegram removed 2026-12-15).
 -- dedupe_key is the single idempotency anchor: one real provider call per key, ever.
 
 CREATE TABLE IF NOT EXISTS delivery_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   dedupe_key TEXT NOT NULL UNIQUE,      -- e.g. 'order|ORD-1|email' | 'tg|<requestId>|chunk_0' | 'cron|<key>'
   order_id TEXT,                        -- order id when channel-bound to an order; dedupe_key otherwise
-  channel TEXT NOT NULL,                -- 'email' | 'telegram'
+  channel TEXT NOT NULL,                -- 'email' | 'log'
   recipient TEXT NOT NULL,
   subject TEXT,
   body TEXT,
