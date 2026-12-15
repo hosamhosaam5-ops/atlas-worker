@@ -4,8 +4,8 @@
 
 CREATE TABLE IF NOT EXISTS event_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  source TEXT NOT NULL,               -- 'telegram', future: 'form', 'cron', ...
-  external_id TEXT NOT NULL,          -- telegram: update_id (as TEXT)
+  source TEXT NOT NULL,               -- 'chatgpt' (founder bridge), legacy rows may say 'telegram'
+  external_id TEXT NOT NULL,          -- deterministic founder-event id (as TEXT)
   payload_json TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'PROCESSED',
   error TEXT,

@@ -1,16 +1,23 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-15 (Wave 3: one official offer, human path,
-R2+SHA-256 storage abstraction, demand instrumentation, typecheck,
-test harness removed from production MCP, migration 0010).
+Last updated: 2026-12-15 (Telegram removal + CEO appointment, on top of
+Wave 3: one official offer, human path, R2+SHA-256 storage abstraction,
+demand instrumentation, typecheck, migration 0010).
 If another document disagrees with this file, this file wins until it is updated.
 
 ## What ATLAS is
 
-A semi-autonomous digital company run by an "AI CEO" the founder talks to on
-Telegram. It sells one real service family: CSV/XLSX data cleaning and QA,
-paid in USDC on Base via x402. Company budget is currently **$0 — everything
-must stay free**: no paid services, no spending, no live-payment experiments.
+A semi-autonomous digital company selling one real service family:
+CSV/XLSX data cleaning and QA, paid in USDC on Base via x402. **Founder
+order 2026-12-15: Muse is appointed CEO/developer from that moment,
+Telegram is cancelled immediately and entirely, and the founder channel
+is Muse chat.** The planned GitHub failure-alert workflow step is
+cancelled, not pending. Binding limits: budget **$0 — everything must
+stay free** (no paid services, no spending, no live-payment experiments,
+payment proof MOCK only); no external contact/negotiation without founder
+approval; no revenue claims without evidence; behavior changes need
+founder approval; silence is not consent. See
+`docs/approved-behaviors.md` §8.
 
 ## Honest state today
 
@@ -32,8 +39,14 @@ must stay free**: no paid services, no spending, no live-payment experiments.
   (200-row/100KB cap) and kept only because that worker and its tests
   pin it. The founder still needs to decide when to retire that worker
   so only one offer is purchasable anywhere.
-- Live: Telegram (founder channel), AI router (Workers AI first, OpenRouter
-  fallback), Tavily web search, BASE_RPC payment verification in code, crons.
+- Live in production (old build, see Deploy): Telegram founder channel —
+  **still live in prod until this version is deployed**, because production
+  runs the pre-Wave-1 build. In this code Telegram is fully removed:
+  `/webhook/telegram` and `/internal/telegram-test` return 410
+  `TELEGRAM_REMOVED`, `/health` reports `telegram:"REMOVED"`,
+  `founder_channel:"muse_chat"`, `alerts:"durable_log_only"`. AI router
+  (Workers AI first, OpenRouter fallback), Tavily web search, BASE_RPC
+  payment verification in code, crons.
 - Mock/planned: customer email delivery (MOCK; Resend adapter is
   free-tier-ready but not enabled), live payment proof, R2 bucket
   (abstraction shipped, bucket not created — see Wave 3 manual steps).
@@ -74,6 +87,15 @@ Exact manual step: GitHub → Actions → "ATLAS Production Deploy" →
 `git_sha` equal to the `main` HEAD that was deployed. (Muse's GitHub
 tools cannot dispatch workflows, so this click is the founder's.)
 
+**Telegram removal deploy truth:** production still runs the old version
+(Telegram live) until the founder (1) applies migrations 0009 then 0010
+to production D1, and (2) manually deploys this version. Only after that
+deploy: delete the bot webhook/token — revoke via BotFather, and delete
+Cloudflare secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (and
+`TELEGRAM_TEST_TOKEN` if set), names only. The live-audit workflow now
+expects `telegram:"REMOVED"` and webhook 410, so it will fail against the
+old production build until deploy — that failure is truthful, not a bug.
+
 ## Founder decisions (2026-12-14)
 
 1. **Merge the two cleaning products into one official offer.** Done in
@@ -81,8 +103,8 @@ tools cannot dispatch workflows, so this click is the founder's.)
    separately deployed Clean v1 worker still exists until the founder
    retires it; do not market competing prices meanwhile.
 2. **Payment proof is MOCK only** until the founder decides otherwise.
-3. **Telegram bot is founder-only**, never a customer channel. Non-founder
-   senders are rejected before CEO processing (fail closed).
+3. ~~Telegram bot is founder-only~~ — superseded 2026-12-15: Telegram
+   cancelled entirely (see decision 9).
 4. **ChatGPT and Claude have Cloudflare Access to MCP tools.** Since Wave 2,
    every MCP write/execute tool additionally requires the founder OAuth
    subject in code; Access alone no longer authorizes state changes.
@@ -102,6 +124,29 @@ tools cannot dispatch workflows, so this click is the founder's.)
    Waves 1–3 (implement, test, push and merge each wave PR; close
    verified-stale PRs/issues). Deploy remains a separate founder-triggered
    step (see Deploy above).
+9. **2026-12-15: Muse appointed CEO/developer; Telegram cancelled
+   immediately; founder channel = Muse chat; failure-alert workflow
+   cancelled.** Implemented in code: webhook/test routes 410, bot API
+   calls and `TELEGRAM_*`/`FOUNDER_CHAT_ID` config removed, alerts/reports
+   rewired to durable log records (outbox channel `log`, status
+   `RECORDED`; execution_state rows) surfaced via `/health`, this file,
+   MCP read tools (`read_state`/`read_events`), and Muse chat — never
+   sent externally, never marked SENT. Founder identity is the Access
+   OAuth subject (`FOUNDER_OAUTH_SUB`, optional `FOUNDER_IDENTITY`
+   override), fail-closed; MCP founder gate unchanged in mechanism.
+   `execute_ceo` kept because MCP/bridge surfaces use the engine (not
+   Telegram-only): it is founder-gated, returns `final_reply` to the
+   caller, and records the reply durably. Telegram-only
+   `replay_pending_events` MCP tool removed; stale PENDING events are
+   flagged `RECOVERY_REVIEW` for manual review, never replayed.
+   **Kill switches / approvals replacement (nothing silently dropped):**
+   product pause/activate and financial approvals = founder-gated MCP
+   tools (`upsert_product`, `decide_financial_approval`); CEO task
+   approvals = founder instruction via Muse chat / MCP `execute_ceo`;
+   Clean v1 kill/stop = manual GitHub workflows
+   (`atlas-clean-v1-production-kill.yml` / `-stop.yml`); emergency stop =
+   manual Cloudflare/GitHub steps (disable cron triggers / roll back
+   deployment in Cloudflare, disable workflows in GitHub).
 
 ## Operating principles (enforced in code, not slogans)
 
@@ -110,16 +155,18 @@ tools cannot dispatch workflows, so this click is the founder's.)
   Silence is not approval.
 - Autonomy bounds per operation (tool calls, seconds, external requests) and
   `outbound_spend_allowed=0`.
-- Fail closed: paused offer closes every surface; missing webhook secret or
-  founder identity disables the Telegram path; ambiguous settlement locks the
+- Fail closed: paused offer closes every surface; missing founder identity
+  disables founder-gated execution; ambiguous settlement locks the
   nonce for manual review instead of blind retry.
-- Kill switches and launch gates exist for Clean v1 and the main product.
+- Kill switches and launch gates exist for Clean v1 and the main product,
+  operated via founder-gated MCP tools, Muse chat, or manual
+  Cloudflare/GitHub steps (decision 9) — never Telegram.
 - Evidence culture: FACT / ASSUMPTION / UNKNOWN; only real settlements count
   as revenue evidence.
 
 ## Wave 2 hardening (2026-12-15)
 
-- **MCP:** all 20 write/execute tools require the founder OAuth subject
+- **MCP:** all 18 write/execute tools (19 before Telegram removal) require the founder OAuth subject
   (reads stay scope-gated). `write_state` rejects reserved internal keys
   (`x402_nonce|`, `act|`, `req|`, `ceo|`, `watch|`, `report|`, …) and
   namespaces writes under `mcp|`; `write_memory` validates category/content
@@ -127,7 +174,8 @@ tools cannot dispatch workflows, so this click is the founder's.)
   `src/mcp/tools-registry.js` (x402 route + scheduled extraction deferred:
   static tests pin their source ordering in `src/index.ts`).
 - **HTTP limits:** streaming body caps + content-length pre-reject +
-  best-effort per-IP rate limits on x402/A2A/order/MCP/telegram routes.
+  best-effort per-IP rate limits on x402/A2A/order/MCP routes
+  (telegram route removed 2026-12-15).
   `PAYMENT-SIGNATURE` presence/format/requirements are checked **before**
   the dataset is read or parsed; dataset validation still runs before
   nonce claim/verify/settle.
@@ -153,9 +201,9 @@ tools cannot dispatch workflows, so this click is the founder's.)
 - **Discovery:** `/.well-known/security.txt` and `/sitemap.xml` added;
   both stay truthful while the paid offer is PAUSED.
 - **Manual founder steps** (environment protection, branch protection,
-  workflow reduction): `docs/manual-github-hardening.md`. Workflow files
-  were not touched; the failure-alert workflow + secrets remain postponed
-  to the end of Waves 1–3.
+  workflow reduction): `docs/manual-github-hardening.md`. The
+  failure-alert workflow was later **cancelled** by founder order
+  2026-12-15 (Telegram cancelled).
 
 ## Wave 3 — one official offer + human path (2026-12-15)
 
@@ -199,7 +247,7 @@ tools cannot dispatch workflows, so this click is the founder's.)
   (`startDemandWindow`), not a public route.
 - **Typecheck:** `tsconfig.json` + `npm run typecheck` pass over
   `src/**/*.ts` and `src/**/*.js` (checkJs off). The commercial test
-  harness is **removed from production MCP/routes** (37 tools; tests
+  harness is **removed from production MCP/routes** (36 tools after Telegram removal; tests
   import it directly). `typescript`/`wrangler`/`@cloudflare/workers-types`
   moved to devDependencies (lockfile regenerated, no version changes);
   `ethers` (bountybook), `@cloudflare/playwright` (browser-control),
@@ -227,6 +275,10 @@ tools cannot dispatch workflows, so this click is the founder's.)
   retires it; until then two purchasable surfaces technically exist,
   which is why the main offer must stay paused or Clean v1 retired
   before any activation.
-- GitHub failure alerts need the `TELEGRAM_BOT_TOKEN` and `FOUNDER_CHAT_ID`
-  repository secrets to actually send; without them the alert workflow
-  no-ops with a notice.
+- No external alert channel exists by design (Telegram cancelled
+  2026-12-15): alerts are durable log records only, so a failure is seen
+  when Muse/the founder checks health, STATUS, or MCP read tools — there
+  is no push notification. That is the accepted trade-off of the order.
+- Legacy Telegram-era rows (`event_log` source `telegram`, outbox channel
+  `telegram`, `telegram_test_runs`) remain in D1 as history; no code reads
+  or sends through them. Deleting them is a founder decision (destructive).

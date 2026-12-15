@@ -5,7 +5,7 @@ import { buildSigningPage, getDatapointProvider } from '../src/bridges/siwe.js';
 import { sessionGate, authReport, getBountyBookProvider, EXPECTED_WALLET } from '../src/bridges/bountybook.js';
 import { webResearchFromBrave, classifyBraveError, evidenceFromBrave, braveSearchRaw, cleanSnippet } from '../src/ceo/webresearch.js';
 import { executeActions } from '../src/ceo/tools.js';
-import { buildReport, splitChunks, sanitizeForHtml, recordDelivery, runDailyReport } from '../src/crons/dailyReport.js';
+import { buildReport, splitChunks, sanitizeForHtml, recordReport, runDailyReport } from '../src/crons/dailyReport.js';
 import { detectDemandEvents } from '../src/crons/revenueWatch.js';
 import { detectNewRequests, buildAlert, recordAlert, runTelegraphMonitor } from '../src/crons/telegraphMonitor.js';
 
@@ -133,7 +133,7 @@ function T(name, cond, extra) {
   const dayStart = today + 'T00:00:00';
   const input = {
     state: [],
-    events: [{ source: 'telegram', status: 'PROCESSED', created_at: dayStart + 'T10:00:00' }],
+    events: [{ source: 'bridge', status: 'PROCESSED', created_at: dayStart + 'T10:00:00' }],
     tasks: [{ task_id: 't1', source: 'A2A', status: 'SUBMITTED', created_at: dayStart + 'T10:00:00' }],
     agents: [{ identity_id: 'a1', display_name: 'Agent One', status: 'ACTIVE' }],
     growthRuns: [{ run_id: 'g1', status: 'COMPLETED', started_at: dayStart + 'T10:00:00' }],
@@ -157,9 +157,9 @@ function T(name, cond, extra) {
   T('daily.split+sanitize html-escapes', items.length >= 1 && !items[0].text.includes('<') || items[0].text.includes('&lt;'));
   const skipped = buildReport({ ...input, already_sent: true });
   T('daily.already_sent -> skip (idempotent)', skipped.skip === true && skipped.chunks.length === 0);
-  const row = recordDelivery([101, 102], rep.report_id);
-  T('daily.recordDelivery row SENT with message_key', row && row.status === 'SENT' && row.message_key.includes('report|') && row.idempotency_key === rep.report_id);
-  T('daily.recordDelivery empty ids -> null (no fake record)', recordDelivery([], rep.report_id) === null);
+  const row = recordReport(['chunk a', 'chunk b'], rep.report_id);
+  T('daily.recordReport row RECORDED with message_key', row && row.status === 'RECORDED' && row.message_key.includes('report|') && row.idempotency_key === rep.report_id);
+  T('daily.recordReport empty chunks -> null (no fake record)', recordReport([], rep.report_id) === null);
 })();
 
 // ============ CRON: Revenue Watch ============
@@ -188,9 +188,9 @@ function T(name, cond, extra) {
   T('telegraph.only new request detected', fresh.length === 1 && fresh[0].request_key === 'rk-8');
   const alert = buildAlert(fresh[0]);
   T('telegraph.alert text html-escaped + structure', alert.text.includes('Request ID: #8') && alert.text.includes('NOT_AVAILABLE') && !alert.text.includes('<b>'));
-  const row = recordAlert(fresh[0], 555);
-  T('telegraph.recordAlert SENT row with alert_key', row && row.idempotency_key === 'telegraph_alert|rk-8' && row.status === 'SENT');
-  T('telegraph.recordAlert no message_id -> null', recordAlert(fresh[0], null) === null);
+  const row = recordAlert(alert);
+  T('telegraph.recordAlert RECORDED row with alert_key', row && row.idempotency_key === 'telegraph_alert|rk-8' && row.status === 'RECORDED');
+  T('telegraph.recordAlert invalid -> null', recordAlert(null) === null);
   const fresh2 = detectNewRequests(reqs, state.concat([{ idempotency_key: 'telegraph_alert|rk-8' }]));
   T('telegraph.rerun -> zero new (idempotent)', fresh2.length === 0);
 })();

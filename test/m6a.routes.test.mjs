@@ -29,7 +29,7 @@ before(async () => {
   for (const f of ['schema.sql', 'schema-m2.sql', 'schema-m3.sql', 'schema-m4.sql', 'schema-m5.sql', 'schema-m6.sql']) {
     execSync(`npx wrangler d1 execute atlas_db --local --persist-to .wrangler-m6a --file ./${f}`, { cwd: ROOT, stdio: 'ignore' });
   }
-  proc = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--persist-to', persist, '--var', 'AI_PROVIDER:WORKERS_AI', '--var', 'TELEGRAM_PROVIDER:LIVE', '--var', 'DEV_MODE:1', '--var', 'X402_TEST_MODE:1'], { cwd: ROOT, stdio: 'ignore', detached: true });
+  proc = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--persist-to', persist, '--var', 'AI_PROVIDER:WORKERS_AI', '--var', 'DEV_MODE:1', '--var', 'X402_TEST_MODE:1'], { cwd: ROOT, stdio: 'ignore', detached: true });
   proc.unref();
   await waitUp();
 });
@@ -46,7 +46,9 @@ test('route.health: GET /health returns current configured provider matrix', asy
   assert.equal(j.ok, true);
   assert.equal(j.ai_provider, 'WORKERS_AI');
   assert.equal(j.brave, 'TAVILY');
-  assert.equal(j.telegram, 'LIVE');
+  assert.equal(j.telegram, 'REMOVED');
+  assert.equal(j.founder_channel, 'muse_chat');
+  assert.equal(j.alerts, 'durable_log_only');
   assert.equal(j.email, 'MOCK');
   assert.equal(j.payment, 'BASE_RPC');
   assert.equal(typeof j.git_sha, 'string');
@@ -75,17 +77,18 @@ test('route.mcp: OAuth discovery is available and unauthenticated MCP is rejecte
 });
 
 
-test('route.telegram: configured-secret path is exercised by dedicated handler tests', async () => {
-  // The local route instance intentionally has no secret, so public traffic stays fail-closed.
-  // Authenticated ACCEPTED/DUPLICATE behavior is covered by M5 handler-level tests.
-  assert.equal((await post('/webhook/telegram', { update_id: 910002, message: { text: 'مرحبا' } })).status, 503);
+test('route.telegram: webhook is gone (410) since Telegram cancellation 2026-12-15', async () => {
+  const r = await post('/webhook/telegram', { update_id: 910002, message: { text: 'مرحبا' } });
+  assert.equal(r.status, 410);
+  const j = await r.json();
+  assert.equal(j.error, 'TELEGRAM_REMOVED');
+  assert.equal(j.founder_channel, 'muse_chat');
 });
 
-test('route.telegram: malformed JSON cannot bypass missing-secret gate', async () => {
-  const r = await fetch(BASE + '/webhook/telegram', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' });
-  assert.equal(r.status, 503);
-  const j = await r.json();
-  assert.equal(j.error, 'TELEGRAM_WEBHOOK_NOT_CONFIGURED');
+test('route.telegram-test: internal test route is gone (410)', async () => {
+  const r = await post('/internal/telegram-test', {});
+  assert.equal(r.status, 410);
+  assert.equal((await r.json()).error, 'TELEGRAM_REMOVED');
 });
 
 test('route.order: fail closed when webhook secret is unset', async () => {
@@ -183,7 +186,8 @@ test('route.404: unknown path -> 404 JSON', async () => {
 test('provider-gap: provider modules expose expected MOCK/LIVE branches; file storage is R2-or-D1 with hash', async () => {
   const fs = await import('node:fs');
   const checks = [
-    ['src/core/outbox.js', /kind === 'MOCK'/, /kind === 'LIVE'/],
+    // Telegram provider removed 2026-12-15: outbox is email-send + log-record only.
+    ['src/core/outbox.js', /recordOnly/, /channel = opts\.channel \|\| 'log'/],
     ['src/ceo/provider.js', [/kind === 'MOCK'/, /kind === 'OPENROUTER'/]],
     ['src/ceo/webresearch.js', [/mode === 'MOCK'/, /api\.search\.brave\.com/]],
     ['src/orders/email.js', [/kind === 'MOCK'/, /kind === 'RESEND'/]],

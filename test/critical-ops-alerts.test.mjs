@@ -1,59 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendCriticalOpsAlert } from '../src/core/critical-alerts.js';
+import { recordCriticalOpsAlert } from '../src/core/critical-alerts.js';
 
 const quietLogger = { error() {}, warn() {} };
 
-test('critical operational alert targets only configured founder and uses durable dedupe key', async () => {
-  const deliveries = [];
-  const env = { DB: {}, FOUNDER_CHAT_ID: 'founder-chat-only', TELEGRAM_TIMEOUT_MS: '5000' };
+test('critical operational alert is recorded durably, never sent externally', async () => {
+  const records = [];
+  const env = { DB: {} };
   const deps = {
     logger: quietLogger,
     now: () => 1_800_000_000_000,
-    providerFactory: () => ({ kind: 'TEST_PROVIDER' }),
-    outboxFactory: () => ({ async deliver(options) {
-      deliveries.push(options);
-      return { delivery_status: 'SENT', duplicate: false, provider_message_id: 'test-message-1' };
+    outboxFactory: () => ({ async recordOnly(options) {
+      records.push(options);
+      return { delivery_status: 'RECORDED', recorded: true, sent: false, duplicate: false };
     } }),
   };
-  const result = await sendCriticalOpsAlert(env, 'revenue-watch', 'telegram delivery failed', deps);
-  assert.equal(result.sent, true);
-  assert.equal(result.provider_message_id, 'test-message-1');
-  assert.equal(deliveries.length, 1);
-  assert.equal(deliveries[0].recipient, 'founder-chat-only');
-  assert.equal(deliveries[0].channel, 'telegram');
-  assert.match(deliveries[0].dedupeKey, /^critical-ops\|REVENUE-WATCH\|TELEGRAM_DELIVERY_FAILED\|/);
-  assert.doesNotMatch(deliveries[0].text, /token|secret|password/i);
-});
-
-test('critical alert fails closed when founder recipient is not configured', async () => {
-  let called = false;
-  const result = await sendCriticalOpsAlert({ DB: {} }, 'scheduler', 'failed', {
-    logger: quietLogger,
-    providerFactory: () => { called = true; return {}; },
-    outboxFactory: () => { called = true; return {}; },
-  });
-  assert.deepEqual(result, { sent: false, reason: 'FOUNDER_CHAT_ID_NOT_CONFIGURED' });
-  assert.equal(called, false);
+  const result = await recordCriticalOpsAlert(env, 'revenue-watch', 'record failed', deps);
+  assert.equal(result.sent, false);
+  assert.equal(result.recorded, true);
+  assert.equal(result.reason, 'RECORDED_LOG_ONLY');
+  assert.equal(records.length, 1);
+  assert.match(records[0].dedupeKey, /^critical-ops\|REVENUE-WATCH\|RECORD_FAILED\|/);
+  assert.doesNotMatch(records[0].text, /token|secret|password/i);
 });
 
 test('critical alert fails closed when durable D1 outbox is not configured', async () => {
   let called = false;
-  const result = await sendCriticalOpsAlert({ FOUNDER_CHAT_ID: 'founder-chat-only' }, 'scheduler', 'failed', {
+  const result = await recordCriticalOpsAlert({}, 'scheduler', 'failed', {
     logger: quietLogger,
-    providerFactory: () => { called = true; return {}; },
     outboxFactory: () => { called = true; return {}; },
   });
-  assert.deepEqual(result, { sent: false, reason: 'D1_NOT_CONFIGURED' });
+  assert.deepEqual(result, { sent: false, recorded: false, reason: 'D1_NOT_CONFIGURED' });
   assert.equal(called, false);
 });
 
-test('critical alert reports delivery failure rather than false success', async () => {
-  const result = await sendCriticalOpsAlert({ DB: {}, FOUNDER_CHAT_ID: 'founder-chat-only' }, 'scheduler', 'failed', {
+test('critical alert reports record failure rather than false success', async () => {
+  const result = await recordCriticalOpsAlert({ DB: {} }, 'scheduler', 'failed', {
     logger: quietLogger,
-    providerFactory: () => ({}),
-    outboxFactory: () => ({ async deliver() { return { delivery_status: 'FAILED', error_code: 'PROVIDER_ERROR' }; } }),
+    outboxFactory: () => ({ async recordOnly() { throw Object.assign(new Error('d1 down'), { code: 'D1_DOWN' }); } }),
   });
   assert.equal(result.sent, false);
-  assert.equal(result.reason, 'DELIVERY_NOT_CONFIRMED');
+  assert.equal(result.recorded, false);
+  assert.equal(result.reason, 'RECORD_EXCEPTION');
 });

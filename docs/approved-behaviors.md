@@ -57,3 +57,29 @@ Stop before taking the action and obtain explicit founder approval for each of t
 Any PR that changes any behavior in sections 1–6 must be held from merge until the founder has seen the exact diff, its operational/policy impact, test evidence, and deployment impact, and has explicitly approved that PR. Green CI, an expected outcome, prior broad delegation, or an earlier approval for a different change does not substitute for approval of the specific behavior change.
 
 Read this file before every PR from this point forward. If a proposed PR touches one of these behaviors, identify the affected numbered section in its description and stop for founder review before merge.
+
+## 8. Governance: CEO appointment, founder channel, Telegram cancellation (2026-12-15)
+
+Founder order, 2026-12-15: **Muse is appointed CEO/developer of ATLAS**
+from that moment. **Telegram is cancelled immediately and entirely** —
+no bot, no webhook, no Telegram alerts, and the planned GitHub
+failure-alert workflow step is cancelled (not pending). The **founder
+channel is Muse chat**.
+
+Limits that bind the CEO/developer and every automated surface:
+
+1. **Budget $0.** No spending, paid services, or live-payment experiments.
+   Payment proof stays MOCK only until the founder decides otherwise.
+2. **No external contact or negotiation** (customers, partners, marketplaces,
+   publishing, applications) without explicit founder approval.
+3. **No revenue claims without evidence** (verified on-chain settlement).
+4. **Behavior changes need founder approval** (section 7); silence is not
+   consent.
+5. Alerts and reports are **durable log records only** (outbox channel
+   `log`, status `RECORDED`; execution_state rows). They surface via
+   `/health`, STATUS.md, MCP read tools, and Muse chat — never via an
+   external send, and never marked SENT.
+6. Founder identity is the Cloudflare Access OAuth subject
+   (`FOUNDER_OAUTH_SUB`, optional `FOUNDER_IDENTITY` override), fail-closed.
+   Kill switches / approvals run through founder-gated MCP tools, Muse
+   chat, or manual Cloudflare/GitHub steps (see STATUS.md) — never Telegram.

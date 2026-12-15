@@ -46,7 +46,7 @@ test('outbox refuses SENT when provider says ok but omits message ID', async () 
   const outbox = createOutbox(DB);
   const result = await outbox.deliver({
     dedupeKey: 'critical-ops|fixture|missing-id',
-    channel: 'telegram',
+    channel: 'email',
     recipient: 'test-only-recipient',
     text: 'synthetic test; never sent externally',
     provider: { kind: 'FIXTURE', async send() { return { ok: true }; } },
@@ -66,7 +66,7 @@ test('outbox refuses SENT when provider message ID is blank', async () => {
   const outbox = createOutbox(makeD1());
   const result = await outbox.deliver({
     dedupeKey: 'critical-ops|fixture|blank-id',
-    channel: 'telegram',
+    channel: 'email',
     recipient: 'test-only-recipient',
     text: 'synthetic test; never sent externally',
     provider: { kind: 'FIXTURE', async send() { return { ok: true, provider_message_id: '   ' }; } },
@@ -79,7 +79,7 @@ test('outbox preserves SENT for provider acknowledgment with a message ID', asyn
   const outbox = createOutbox(makeD1());
   const result = await outbox.deliver({
     dedupeKey: 'critical-ops|fixture|valid-id',
-    channel: 'telegram',
+    channel: 'email',
     recipient: 'test-only-recipient',
     text: 'synthetic test; never sent externally',
     provider: { kind: 'FIXTURE', async send() { return { ok: true, provider_message_id: ' fixture-message-7 ' }; } },

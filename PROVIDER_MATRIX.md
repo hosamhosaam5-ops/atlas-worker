@@ -2,7 +2,7 @@
 
 | Provider | MOCK | LIVE adapter written | LIVE integration tested | Secret required | Needs account | Needs founder approval | Needs money |
 |---|---|---|---|---|---|---|---|
-| Telegram Bot API | ✅ | ✅ (core/outbox.js LIVE) | ❌ never sent a real message | `TELEGRAM_BOT_TOKEN` | existing bot | YES | no |
+| Telegram Bot API | — | REMOVED 2026-12-15 (founder order) | — | none (delete old secrets after deploy) | — | — | no |
 | OpenRouter (AI) | ✅ | ✅ (ceo/provider.js OPENROUTER) | ❌ zero real calls | `OPENROUTER_API_KEY` | existing | YES | free tier OK |
 | Brave Search | ✅ | ✅ (ceo/webresearch.js LIVE) | ❌ zero real calls | `BRAVE_API_KEY` | yes (free 2k/mo) | YES | no |
 | Email (Resend HTTPS) | ✅ | ✅ (orders/email.js RESEND) | ❌ never sent | `RESEND_API_KEY` + `EMAIL_FROM` | YES — new account | YES | free tier OK |
@@ -14,7 +14,7 @@
 
 ## What still needs a REAL test after deploy (item 9 detail)
 
-1. Telegram LIVE: one real `sendMessage` to founder chat → must show provider_message_id, outbox SENT.
+1. ~~Telegram LIVE~~ — cancelled 2026-12-15. Alerts are durable log records surfaced via MCP read tools / Muse chat.
 2. OpenRouter LIVE: one real completion inside CEO pipeline (AI1) → honest Arabic reply.
 3. Brave LIVE: one real query → real snippets; 429 path must still classify RATE_LIMIT.
 4. Resend LIVE: one real email with 2 attachments to founder's own address → SENT.

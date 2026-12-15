@@ -93,7 +93,7 @@ test('audit.async: no floating promise from db.prepare without await/return', ()
 test('audit.auth: security-sensitive HTTP surfaces fail closed when secrets are absent', () => {
   const index = CODE[path.join(SRC, 'index.ts')];
   const bridge = CODE[path.join(SRC, 'bridges/chatgpt.js')];
-  assert.match(index, /TELEGRAM_WEBHOOK_NOT_CONFIGURED/);
+  assert.match(index, /TELEGRAM_REMOVED/); // Telegram cancelled 2026-12-15: routes return 410
   assert.match(index, /if \(url\.pathname\.startsWith\('\/dev\/'\) && env\.DEV_MODE !== '1'\)/);
   assert.match(bridge, /BRIDGE_NOT_CONFIGURED/);
   assert.match(bridge, /if \(!secret\)/);

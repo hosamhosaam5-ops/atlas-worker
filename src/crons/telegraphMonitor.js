@@ -1,6 +1,8 @@
 // TELEGRAPH ACQUISITION MONITOR — ported from backup workflow "ATLAS — Telegraph Acquisition Monitor" (9BdaFehxxp4odRvw).
-// Same logic: load telegraph zatca requests + alert state → detect new → build alert →
-// send (adapter) → record alert (idempotent: telegraph_alert|<request_key>).
+// Load telegraph zatca requests + alert state → detect new → record alert
+// durably (idempotent: telegraph_alert|<request_key>). Telegram cancelled
+// 2026-12-15: alerts are recorded, never sent; they surface via MCP read
+// tools and Muse chat. (Telegra.ph is the acquisition source, unrelated.)
 
 // ---- Detect New Requests (ported VERBATIM from backup) ----
 export function detectNewRequests(reqs, state) {
@@ -49,18 +51,18 @@ export function buildAlert(r) {
   return { ...r, text: lines.join(String.fromCharCode(10)) };
 }
 
-// ---- Record Alert (ported from backup; returns null when no message_id, like backup's return []) ----
-export function recordAlert(src, messageId) {
-  if (!messageId) return null;
+// ---- Record Alert (durable log record; no external send) ----
+export function recordAlert(src) {
+  if (!src || !src.alert_key) return null;
   const now = new Date().toISOString();
   return {
     idempotency_key: src.alert_key,
     record_kind: "telegraph_alert",
     correlation_id: "", action_id: "", tool: "telegraph_monitor",
-    status: "SENT",
-    payload_json: JSON.stringify({ alert: { request_key: src.request_key, request_id: src.request_id, attr_content: src.attr_content, telegram_message_id: messageId, sent_at: now } }).slice(0, 3900),
+    status: "RECORDED",
+    payload_json: JSON.stringify({ alert: { request_key: src.request_key, request_id: src.request_id, attr_content: src.attr_content, text: src.text || null, recorded_at: now } }).slice(0, 3900),
     error_code: "", attempt_count: 1, created_at: now, expires_at: "",
-    delivery_state: "SENT", message_key: src.alert_key + "|msg|" + messageId, chunk_index: 0, request_id: "",
+    delivery_state: "RECORDED", message_key: src.alert_key + "|recorded", chunk_index: 0, request_id: "",
     entity_type: "alert", entity_id: src.alert_key, progress: 1, updated_at: now
   };
 }
@@ -76,7 +78,7 @@ export const defaultAdapters = {
   },
 };
 
-export async function runTelegraphMonitor(env, adapters = defaultAdapters, alertAdapter, logger = console) {
+export async function runTelegraphMonitor(env, adapters = defaultAdapters, logger = console) {
   const reqs = await adapters.loadTelegraphRequests(env);
   const state = await adapters.loadAlertState(env);
   const fresh = detectNewRequests(reqs, state);
@@ -85,16 +87,8 @@ export async function runTelegraphMonitor(env, adapters = defaultAdapters, alert
   for (const r of fresh) {
     const alert = buildAlert(r);
     try {
-      if (!String(env?.FOUNDER_CHAT_ID || '').trim()) {
-        throw Object.assign(new Error('FOUNDER_CHAT_ID_NOT_CONFIGURED'), { code: 'FOUNDER_CHAT_ID_NOT_CONFIGURED' });
-      }
-      if (!alertAdapter || typeof alertAdapter.send !== 'function') {
-        throw Object.assign(new Error('TELEGRAM_ALERT_ADAPTER_NOT_CONFIGURED'), { code: 'ADAPTER_NOT_CONFIGURED' });
-      }
-      const res = await alertAdapter.send(String(env.FOUNDER_CHAT_ID).trim(), alert.text, { parse_mode: 'HTML' });
-      const mid = res && (res.message_id ?? res.provider_message_id);
-      const row = recordAlert(r, mid);
-      if (!row) throw Object.assign(new Error('TELEGRAM_DELIVERY_NOT_CONFIRMED'), { code: 'DELIVERY_NOT_CONFIRMED' });
+      const row = recordAlert(alert);
+      if (!row) throw Object.assign(new Error('ALERT_RECORD_INVALID'), { code: 'RECORD_INVALID' });
       await env.DB.prepare(
         `INSERT INTO execution_state (idempotency_key, record_kind, correlation_id, action_id, tool, status, payload_json, error_code, attempt_count, created_at, expires_at, delivery_state, message_key, chunk_index, request_id, entity_type, entity_id, progress, updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -103,8 +97,8 @@ export async function runTelegraphMonitor(env, adapters = defaultAdapters, alert
       alerted++;
     } catch (error) {
       failed++;
-      // Do not persist a SENT marker on provider failure. A later scheduled pass may retry.
-      logger.error('TELEGRAPH_ALERT_DELIVERY_FAILED', {
+      // Do not persist a RECORDED marker on record failure. A later scheduled pass may retry.
+      logger.error('TELEGRAPH_ALERT_RECORD_FAILED', {
         alert_key: r.alert_key,
         code: String(error?.code || 'DELIVERY_FAILED'),
         error: String(error?.message || error).slice(0, 240),

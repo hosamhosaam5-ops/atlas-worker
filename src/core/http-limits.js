@@ -13,7 +13,7 @@ export const BODY_LIMITS = {
   a2a: 2_200_000,
   // x402/order: multipart file <=1.4MB, or JSON base64 of the same (~1.87MB).
   order: 2_200_000,
-  // Telegram updates and bridge calls are small JSON.
+  // Bridge calls are small JSON.
   smallJson: 256_000,
 };
 

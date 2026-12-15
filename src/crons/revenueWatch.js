@@ -94,7 +94,7 @@ export const defaultAdapters = {
   },
 };
 
-export async function runRevenueWatch(env, adapters = defaultAdapters, alertAdapter, logger = console) {
+export async function runRevenueWatch(env, adapters = defaultAdapters, logger = console) {
   const [souk, dp, bb, state] = await Promise.all([
     adapters.checkAgentSouk(env), adapters.checkDatapoint(env), adapters.checkBountyBook(env), adapters.loadWatchState(env),
   ]);
@@ -111,7 +111,9 @@ export async function runRevenueWatch(env, adapters = defaultAdapters, alertAdap
     ).bind(m.idempotency_key, 'revenue_watch_state', 'revenue_watch', 'WATCHING', m.progress, m.payload_json, m.updated_at, m.created_at).run();
   }
 
-  // Persist only confirmed provider acknowledgements. Failures remain eligible for a later pass.
+  // Record each alert durably (execution_state, status RECORDED). Telegram
+  // cancelled 2026-12-15: nothing is sent; alerts surface via MCP read
+  // tools and Muse chat. A failed record stays eligible for a later pass.
   let alerted = 0;
   let failed = 0;
   for (const e of events) {
@@ -120,28 +122,17 @@ export async function runRevenueWatch(env, adapters = defaultAdapters, alertAdap
     if (prior) continue;
     const messageText = '🔔 ATLAS REVENUE EVENT\n\n' + e.event_kind + '\n' + e.detail + '\n' + e.detected_at;
     try {
-      if (!String(env?.FOUNDER_CHAT_ID || '').trim()) {
-        throw Object.assign(new Error('FOUNDER_CHAT_ID_NOT_CONFIGURED'), { code: 'FOUNDER_CHAT_ID_NOT_CONFIGURED' });
-      }
-      if (!alertAdapter || typeof alertAdapter.send !== 'function') {
-        throw Object.assign(new Error('TELEGRAM_ALERT_ADAPTER_NOT_CONFIGURED'), { code: 'ADAPTER_NOT_CONFIGURED' });
-      }
-      const res = await alertAdapter.send(String(env.FOUNDER_CHAT_ID).trim(), messageText, {});
-      const messageId = res && (res.message_id ?? res.provider_message_id);
-      if (messageId === undefined || messageId === null || String(messageId).trim() === '') {
-        throw Object.assign(new Error('TELEGRAM_DELIVERY_NOT_CONFIRMED'), { code: 'DELIVERY_NOT_CONFIRMED' });
-      }
       await env.DB.prepare(
-        'INSERT INTO execution_state (idempotency_key, record_kind, tool, status, payload_json, created_at, updated_at)\n'
-        + 'VALUES (?,?,?,?,?,?,?)\n'
+        'INSERT INTO execution_state (idempotency_key, record_kind, tool, status, payload_json, created_at, updated_at) '
+        + 'VALUES (?,?,?,?,?,?,?) '
         + 'ON CONFLICT(idempotency_key) DO NOTHING'
-      ).bind(key, 'revenue_watch_state', 'revenue_watch', 'SENT', JSON.stringify({ alert_key: e.alert_key, message_id: String(messageId) }), new Date().toISOString(), new Date().toISOString()).run();
+      ).bind(key, 'revenue_watch_state', 'revenue_watch', 'RECORDED', JSON.stringify({ alert_key: e.alert_key, event_kind: e.event_kind, detail: e.detail, text: messageText, recorded_at: new Date().toISOString() }), new Date().toISOString(), new Date().toISOString()).run();
       alerted++;
     } catch (error) {
       failed++;
-      logger.error('REVENUE_WATCH_ALERT_DELIVERY_FAILED', {
+      logger.error('REVENUE_WATCH_ALERT_RECORD_FAILED', {
         alert_key: e.alert_key,
-        code: String(error?.code || 'DELIVERY_FAILED'),
+        code: String(error?.code || 'RECORD_FAILED'),
         error: String(error?.message || error).slice(0, 240),
       });
     }

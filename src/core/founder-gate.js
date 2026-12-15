@@ -1,21 +1,39 @@
-// Founder-only gate for the Telegram CEO bot (founder decision 2026-12-14:
-// the bot is founder-only, never a customer channel).
+// Founder identity gate (founder order 2026-12-15: Telegram cancelled,
+// Muse appointed CEO/developer, founder channel = Muse chat).
 //
-// Reuses the same server-side founder identity already used for financial
-// approvals and critical alerts: env.FOUNDER_CHAT_ID. In a private Telegram
-// chat the chat id equals the sender's user id, so both must match exactly.
-// Fail closed: if FOUNDER_CHAT_ID is not configured, nobody is processed —
-// the same pattern as TELEGRAM_WEBHOOK_SECRET and critical alerts. The
-// founder is never locked out by this gate as long as FOUNDER_CHAT_ID stays
-// configured (it is declared in wrangler.toml [vars]).
-export function telegramFounderGate(env, update) {
-  const founderChatId = String(env?.FOUNDER_CHAT_ID || '').trim();
-  if (!founderChatId) return { allowed: false, reason: 'FOUNDER_CHAT_ID_NOT_CONFIGURED' };
-  const msg = update?.message || update?.edited_message || {};
-  const senderId = String(msg.from?.id ?? '');
-  const chatId = String(msg.chat?.id ?? '');
-  if (senderId !== founderChatId || chatId !== founderChatId) {
-    return { allowed: false, reason: 'NON_FOUNDER_SENDER' };
-  }
-  return { allowed: true, reason: 'FOUNDER' };
+// The founder identity is the Cloudflare Access OAuth subject already used
+// by the MCP founder gate (env.FOUNDER_OAUTH_SUB, see src/mcp/authorization.js).
+// env.FOUNDER_IDENTITY may override it with another stable, non-secret
+// identifier; it must match the identity the authenticated surface presents.
+// Fail closed: with neither configured, founder-gated execution is disabled.
+// There is no chat-id identity anymore and no fallback identity.
+export function getFounderIdentity(env) {
+  return String(env?.FOUNDER_IDENTITY || env?.FOUNDER_OAUTH_SUB || '').trim();
+}
+
+// Surfaces that may carry a founder instruction into the CEO pipeline.
+// 'bridge' = secret-authenticated ChatGPT bridge, 'mcp' = founder-gated MCP
+// execute_ceo, 'muse_chat' = founder instruction relayed from Muse chat.
+// Any other source (including legacy Telegram events) is rejected.
+export const FOUNDER_SOURCES = new Set(['bridge', 'mcp', 'muse_chat']);
+
+// SHA-256 hex of the configured founder identity, so event payloads and
+// audit rows never store the raw Access subject. Returns '' when unset.
+export async function founderIdentityHash(env) {
+  const identity = getFounderIdentity(env);
+  if (!identity) return '';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('atlas-founder:' + identity));
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Gate one pipeline update: source must be a founder surface and the
+// presented founder id hash must match the configured identity hash.
+export async function founderGate(env, update) {
+  const source = String(update?.__source || '');
+  if (!FOUNDER_SOURCES.has(source)) return { allowed: false, reason: 'SOURCE_NOT_FOUNDER_CHANNEL' };
+  const expected = await founderIdentityHash(env);
+  if (!expected) return { allowed: false, reason: 'FOUNDER_IDENTITY_NOT_CONFIGURED' };
+  const presented = String(update?.message?.from?.id || '');
+  if (presented !== expected) return { allowed: false, reason: 'NON_FOUNDER_SENDER' };
+  return { allowed: true, reason: 'FOUNDER', source };
 }

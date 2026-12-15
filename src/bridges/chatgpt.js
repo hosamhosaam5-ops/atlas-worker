@@ -1,6 +1,7 @@
 // CHATGPT BRIDGE — production bridge for ATLAS Worker.
 // Authenticated operations are explicit; no arbitrary SQL or code execution is exposed.
 import { processUpdate } from '../ceo/pipeline.js';
+import { founderIdentityHash } from '../core/founder-gate.js';
 
 const WHITELIST = ['health','read_state','read_tables','read_workflow_metadata','execute_ceo'];
 
@@ -13,12 +14,15 @@ export function parseAndAuthorize(body) {
 }
 
 async function executeCeo(env, body, requestId) {
-  const message=String(body.founder_message||'').trim(), founderChatId=String(env.FOUNDER_CHAT_ID||'').trim(), messageId=Number(body.message_id);
-  if (!message || !founderChatId || !Number.isInteger(messageId)) throw new Error('INVALID_CEO_REQUEST');
-  const chatId=founderChatId;
-  // Deterministic identity: retries of the same ChatGPT request must not create a new event.
-  const externalId='chatgpt|' + chatId + '|' + String(messageId);
-  const update={update_id:externalId,__source:'bridge',message:{message_id:messageId,chat:{id:chatId},from:{id:0},text:message}};
+  const message=String(body.founder_message||'').trim(), messageId=Number(body.message_id);
+  // Founder identity = Access OAuth subject (FOUNDER_IDENTITY override);
+  // only its hash is presented/stored. Fail closed when unconfigured.
+  const identityHash=await founderIdentityHash(env);
+  if (!message || !Number.isInteger(messageId)) throw new Error('INVALID_CEO_REQUEST');
+  if (!identityHash) throw new Error('FOUNDER_IDENTITY_NOT_CONFIGURED');
+  // Deterministic identity: retries of the same request must not create a new event.
+  const externalId='chatgpt|founder|' + String(messageId);
+  const update={update_id:externalId,__source:'bridge',message:{message_id:messageId,chat:{id:'founder'},from:{id:identityHash},text:message}};
   const inserted=await env.DB.prepare('INSERT INTO event_log (source, external_id, payload_json, status) VALUES (?,?,?,"QUEUED") ON CONFLICT(source, external_id) DO NOTHING').bind('chatgpt',externalId,JSON.stringify(update)).run();
   const row=await env.DB.prepare('SELECT id,status FROM event_log WHERE source=? AND external_id=?').bind('chatgpt',externalId).first();
   if(!row?.id) throw new Error('EVENT_LOG_INSERT_FAILED');
@@ -67,7 +71,7 @@ export async function handleChatGptBridge(request,env,adapters=defaultAdapters){
   try{
     const callerIp=String(request.headers.get('cf-connecting-ip')||'').slice(0,128);
     const userAgent=String(request.headers.get('user-agent')||'').slice(0,512);
-    const chatId=String(body?.chat_id || env.FOUNDER_CHAT_ID || '').slice(0,128);
+    const chatId='founder'; // audit column kept for schema compatibility; no chat channel exists
     await env.DB.prepare('INSERT INTO bridge_audit (request_id, operation, status, auth_result, timestamp, error_summary, caller_ip, user_agent, chat_id) VALUES (?,?,?,?,?,?,?,?,?)')
       .bind(out.audit.request_id,out.audit.operation,out.audit.status,out.audit.auth_result,out.audit.timestamp,out.audit.error_summary,callerIp,userAgent,chatId).run();
   }catch(e){}
