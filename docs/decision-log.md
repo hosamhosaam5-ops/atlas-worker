@@ -49,3 +49,30 @@ state; this file records how it got that way.
   within the wave order): `CLEAN_V1_RETIRED` var, default off = current
   truth; when `"true"` + redeploy of the clean-v1 worker, its surfaces
   return 410 pointing at the official offer. Exact step in `STATUS.md`.
+
+## 2026-12-16
+
+- **Founder CEO mandate supersedes MOCK-only** (founder): real x402/USDC
+  revenue authorized, budget $0 spend, no false claims, market the
+  company and get clients until real revenue; daily midnight report +
+  6h CEO cycles. Live `/demand/status` at mandate time: offer_active
+  and discovery_live true, window NOT_STARTED, qualified 0.
+- **Positioning + tiers** (Muse CEO, within mandate): deterministic
+  pre-import QA (audit report + cleaned file + change log) for humans
+  and agents. Free preview QA ≤100 rows / cleaned output truncated to
+  10 rows / nothing stored; trial 0.01 USDC ≤200 rows once per customer
+  (email AND payer wallet, atomic claim before settlement, migration
+  0011); agent 1 USDC ≤1,000 rows; standard 15 USDC ≤5,000 rows.
+  Delivery = immediate API/A2A response + order-status lookup; email is
+  MOCK and never promised. Direct x402 purchase allowed (not A2A-only).
+- **Confirmation depth** (Muse CEO): bounded receipt retry/wait after
+  facilitator settlement, then 202 PENDING_CONFIRMATION + recovery-sweep
+  completion — never a 500 to a paying customer for pending
+  confirmations.
+- **Clean v1 retired in config** (Muse CEO): `CLEAN_V1_RETIRED="true"`
+  in `wrangler.clean-v1.toml`, 410 wording points at the live official
+  offer; takes effect on clean-v1 redeploy.
+- **Demand criterion reconciled** (Muse CEO): approved-behaviors §4 now
+  states the implemented 14d/3/2/1 criterion; window starts only via
+  founder-gated MCP `start_demand_window` when discovery is live; scan
+  inserts populate `intent`.

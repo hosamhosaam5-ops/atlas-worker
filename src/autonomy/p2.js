@@ -2,7 +2,9 @@
 import { checkBudget } from './registry.js';
 import { sanitizeExternalInput } from './policy.js';
 import { scanAgentDemand, prepareGrowthActions } from './engine.js';
-import { OFFER_PRODUCT_ID, publicOfferSummary } from '../core/offer.js';
+import { OFFER_PRODUCT_ID, PAID_TIERS, publicOfferSummary } from '../core/offer.js';
+import { VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, VERIFY_PREVIEW, publicVerifySummary } from '../verify/catalog.js';
+function catalogTiers(){return PAID_TIERS.map(t=>({id:t.id,price_usdc:t.price_usdc,max_rows:t.max_rows,per_customer_limit:t.per_customer_limit}));}
 
 async function ensureP2Schema(db){
   await db.prepare(`CREATE TABLE IF NOT EXISTS growth_runs (
@@ -36,45 +38,77 @@ async function activeProducts(db){
 export async function buildCatalog(db,origin){
   await ensureP2Schema(db);
   const products=await activeProducts(db);
+  const verifyActive=products.some(p=>p.product_id===VERIFY_PRODUCT_ID);
   return {
     schema_version:'atlas.catalog.v1',
     provider:'ATLAS',
     audience:'AI agents and agent systems',
-    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',x402:origin+'/x402/'+OFFER_PRODUCT_ID},
+    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',x402:origin+'/x402/'+OFFER_PRODUCT_ID,openapi:origin+'/openapi.json',verify_preview:origin+VERIFY_PREVIEW.path,...(verifyActive?{verify_operations:Object.fromEntries(VERIFY_OPERATIONS.map(op=>[op.id,origin+op.path]))}:{})},
     offer:publicOfferSummary({active:products.some(p=>p.product_id===OFFER_PRODUCT_ID),origin}),
-    products:products.map(p=>({
+    verify:publicVerifySummary({active:verifyActive,origin}),
+    products:products.map(p=>{
+      const isOffer=p.product_id===OFFER_PRODUCT_ID;
+      const isVerify=p.product_id===VERIFY_PRODUCT_ID;
+      if(isVerify){
+        // ATLAS Verify: per-operation x402 pricing, synchronous API
+        // delivery, inputs never stored. Never a founder quote.
+        return {
+          id:p.product_id,name:p.name,description:p.description,unit:p.unit,price_usdc:p.price_usdc,
+          pricing_mode:'FIXED_PER_OPERATION',status:p.status,version:p.version,
+          operations:VERIFY_OPERATIONS.map(op=>({id:op.id,method:op.method,endpoint:origin+op.path,price_usdc:op.price_usdc,summary:op.summary,request_example:op.request_example})),
+          preview_endpoint:origin+VERIFY_PREVIEW.path,
+          delivery:'Immediate API response (verdict/profile + evidence). Inputs are not stored; only the settlement is recorded.',
+          payment_protocol:'x402 v2, USDC on Base (eip155:8453)'
+        };
+      }
+      return {
       id:p.product_id,name:p.name,description:p.description,unit:p.unit,price_usdc:p.price_usdc,
-      pricing_mode:p.pricing_mode,status:p.status,version:p.version,
-      order_endpoint:origin+'/webhook/order',payment_protocol:'Base USDC / x402 requirements'
-    }))
+      // The official offer is fixed tier pricing paid via x402 — never a
+      // founder quote, whatever a legacy product row still says.
+      pricing_mode:isOffer?'FIXED_TIERS':p.pricing_mode,status:p.status,version:p.version,
+      ...(isOffer?{tiers:catalogTiers()}:{}),
+      order_endpoint:isOffer?origin+'/x402/'+OFFER_PRODUCT_ID:origin+'/webhook/order',
+      preview_endpoint:origin+'/preview',
+      delivery:'Immediate API/A2A response (audit report + cleaned file + change log) plus order-status lookup; email delivery is not promised.',
+      payment_protocol:'x402 v2, USDC on Base (eip155:8453)'
+      };
+    })
   };
 }
 
 export async function ensureGrowthAssets(db,origin){
   await ensureP2Schema(db);
   const catalog=await buildCatalog(db,origin);
+  const qaActive=catalog.products.some(p=>p.id===OFFER_PRODUCT_ID);
+  const verifyActive=catalog.products.some(p=>p.id===VERIFY_PRODUCT_ID);
   const llms=[
     '# ATLAS',
     '',
-    'ATLAS provides machine-readable data QA and transformation services for AI agents.',
-    '',
+    ...(qaActive?['ATLAS provides deterministic pre-import QA for humans and AI agents: audit report, cleaned CSV/XLSX file, and change log, delivered immediately in the API/A2A response. Email delivery is not promised.','']:[]),
+    ...(verifyActive?['ATLAS Verify provides email/domain verification and public company enrichment: syntax, disposable/free/role checks, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source profiles with per-field provenance. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.','']:[]),
     '## Discovery',
     '- Agent Card: '+origin+'/.well-known/agent-card.json',
     '- A2A: '+origin+'/a2a',
     '- MCP: '+origin+'/mcp',
     '- Catalog: '+origin+'/catalog.json',
-    '- x402 payment requirements: '+origin+'/x402/'+OFFER_PRODUCT_ID,
+    ...(qaActive?['- x402 paid resource (GET returns the tiered 402 challenge): '+origin+'/x402/'+OFFER_PRODUCT_ID]:[]),
+    '- Free preview (POST CSV; QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored): '+origin+'/preview',
+    '- ATLAS Verify free preview (POST JSON {emails:[...up to 10]} or {domain}; truncated evidence, nothing stored): '+origin+VERIFY_PREVIEW.path,
+    ...(verifyActive?VERIFY_OPERATIONS.map(op=>'- ATLAS Verify '+op.id+' ('+op.price_usdc+' USDC/call, x402): POST '+origin+op.path+' '+JSON.stringify(op.request_example)):[]),
+    '- OpenAPI: '+origin+'/openapi.json',
+    '- x402 discovery: '+origin+'/.well-known/x402',
+    '- Order status: '+origin+'/orders/{order_id}?tx_hash={tx_hash}',
     '- Human offer page: '+origin+'/offer',
     '- Support/refunds: '+origin+'/support',
     '',
     '## Commercial rule',
-    'Only active products and verified payment requirements are authoritative. Founder quote is required where pricing mode is FOUNDER_QUOTE.',
+    ...(qaActive?['Fixed tier pricing, paid per file via x402 in USDC on Base. No quote is required: pick a tier amount from the 402 challenge and submit the file. Trial (0.01 USDC/200 rows) is once per customer (email and payer wallet); repeat trial purchases are refused before payment.']:[]),
+    ...(verifyActive?['ATLAS Verify is fixed per-operation pricing via x402 in USDC on Base: verify_email 0.002, verify_emails_batch (up to 100) 0.04, verify_domain 0.002, enrich_company 0.01. Malformed input is refused before settlement and never charged. Inputs are not stored.']:[]),
     '',
     '## Current product',
     ...catalog.products.map(p=>'- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description),
-    '',
-    '## Official offer tiers (one engine, price scales with rows)',
-    ...catalog.offer.tiers.map(t=>'- '+t.id+': '+t.price_usdc+' USDC, up to '+t.max_rows+' rows'+(t.per_customer_limit?' (one per customer)':''))
+    ...(qaActive?['','## Official offer tiers (one engine, price scales with rows)',
+    ...catalog.offer.tiers.map(t=>'- '+t.id+': '+t.price_usdc+' USDC, up to '+t.max_rows+' rows'+(t.per_customer_limit?' (one per customer)':''))]:[])
   ].join('\n');
   const assets=[
     ['catalog','catalog.json','ATLAS machine-readable service catalog',JSON.stringify(catalog,null,2)],

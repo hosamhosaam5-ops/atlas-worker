@@ -17,7 +17,7 @@ import { neutralizeCsvFormula } from '../core/csv-safety.js';
 import { emitAgentEvent } from '../autonomy/p1.js';
 import { claimQuote } from '../commercial/control.js';
 import { applyOperation } from '../data-cleaning/engine.js';
-import { STANDARD_TIER } from '../core/offer.js';
+import { STANDARD_TIER, tierById, paidTierByAmountUsdc } from '../core/offer.js';
 
 // Row cap comes from the one official offer (src/core/offer.js).
 const MAX_DATA_ROWS = STANDARD_TIER.max_rows;
@@ -43,7 +43,7 @@ export function prepareOrderMeta(first, hasFile, env = {}) {
   const txHash = String(first.tx_hash || (testMode ? '0x' + '1'.repeat(64) : '')).trim();
   // Price NEVER comes from the client. A form field named expected_amount is deliberately ignored.
   const missing = [];
-  if (!email && !testMode && String(first.__delivery_mode || '').trim().toUpperCase() !== 'A2A') missing.push('client_email');
+  if (!email && !testMode && String(first.__delivery_mode || 'EMAIL').trim().toUpperCase() === 'EMAIL') missing.push('client_email');
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash) && !testMode) missing.push('tx_hash');
   if (fileKeys.length === 0) missing.push('file_upload');
   const fname = first.__file_name || '';
@@ -65,6 +65,7 @@ export function prepareOrderMeta(first, hasFile, env = {}) {
     amount_paid: 0,
     test_price_override: testMode ? 75 : 0,
     wallet: String(env.ATLAS_WALLET_ADDRESS || WALLET).trim(),
+    payer_wallet: String(first.__payer_wallet || '').trim().toLowerCase(),
     usdc_contract: USDC_CONTRACT,
   };
 }
@@ -105,7 +106,7 @@ export function cleanAndQA(meta, gateResult, rows) {
   meta = { ...meta, ...gateResult };
   const rowsIn = rows.length;
   if (rowsIn === 0) {
-    return { qa_passed: false, qa_report: 'FAIL: no data rows parsed from file', rows_in: 0, rows_out: 0, clean_rows: [], ...meta };
+    return { qa_passed: false, qa_report: 'FAIL: no data rows parsed from file', audit_report: 'ATLAS pre-import QA audit | FAIL: no data rows parsed from file', change_log: 'no changes: no data rows parsed', rows_in: 0, rows_out: 0, clean_rows: [], ...meta };
   }
   // Normalize header names (trim) before handing rows to the engine; the
   // engine then owns field-level cleaning for every tier.
@@ -115,6 +116,16 @@ export function cleanAndQA(meta, gateResult, rows) {
     return out;
   });
   const fields = [...new Set(headerNormalized.flatMap(r => Object.keys(r)))].filter(f => f.length > 0);
+  let cellsTrimmed = 0;
+  let cellsEmptiedToNull = 0;
+  for (const r of headerNormalized) {
+    for (const f of fields) {
+      const v = r[f];
+      if (typeof v !== 'string') continue;
+      if (v !== v.trim()) cellsTrimmed++;
+      if (v.trim() === '') cellsEmptiedToNull++;
+    }
+  }
   let cleaned = headerNormalized;
   if (fields.length) {
     cleaned = applyOperation(cleaned, { type: 'trim_fields', fields }).rows;
@@ -152,7 +163,19 @@ export function cleanAndQA(meta, gateResult, rows) {
     + ' | duplicates_removed=' + dupes
     + ' | rows_out=' + rowsOut
     + ' | columns: ' + colReport;
-  return { qa_passed: qaPassed, qa_report: qaReport, rows_in: rowsIn, rows_out: rowsOut, clean_rows: deduped, ...meta };
+  const auditReport = 'ATLAS pre-import QA audit | ' + qaReport
+    + ' | cells_trimmed=' + cellsTrimmed
+    + ' | cells_emptied_to_null=' + cellsEmptiedToNull;
+  const changeLog = [
+    'trim_fields: ' + cellsTrimmed + ' cell(s) trimmed',
+    'empty_to_null: ' + cellsEmptiedToNull + ' empty cell(s) set to null',
+    'drop_empty_rows: ' + droppedEmpty + ' fully-empty row(s) dropped',
+    'dedupe_exact: ' + dupes + ' exact duplicate row(s) removed',
+    'rows: ' + rowsIn + ' in -> ' + rowsOut + ' out',
+  ].join('\n');
+  return { qa_passed: qaPassed, qa_report: qaReport, audit_report: auditReport, change_log: changeLog,
+    change_counts: { cells_trimmed: cellsTrimmed, cells_emptied_to_null: cellsEmptiedToNull, dropped_empty_rows: droppedEmpty, duplicates_removed: dupes },
+    rows_in: rowsIn, rows_out: rowsOut, clean_rows: deduped, ...meta };
 }
 
 // ---------- CSV / XLSX extraction (ports Extract CSV / Extract XLSX nodes) ----------
@@ -217,8 +240,8 @@ export function buildCleanCSV(cleanRows) {
 async function insertLedger(db, row) {
   await db.prepare(
     `INSERT INTO order_ledger (order_id, client_email, tx_hash, quote_ref, status, qa_status, qa_report,
-      payment_status, amount_paid, price_source, expected_amount, file_name, file_ext, rows_in, rows_out, product_id, delivery_channel, delivery_status, error, settlement_mode, chain_id, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))`
+      payment_status, amount_paid, price_source, expected_amount, file_name, file_ext, rows_in, rows_out, product_id, delivery_channel, delivery_status, error, settlement_mode, chain_id, payer_wallet, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))`
   ).bind(
     row.order_id ?? null, row.client_email ?? null, row.tx_hash ?? null, row.quote_ref ?? null,
     row.status, row.qa_status ?? null, row.qa_report ?? null, row.payment_status ?? null,
@@ -226,7 +249,8 @@ async function insertLedger(db, row) {
     row.file_name ?? null, row.file_ext ?? null, row.rows_in ?? null, row.rows_out ?? null, row.product_id ?? null,
     row.delivery_channel ?? null, row.delivery_status ?? null, row.last_error ?? null,
     row.settlement_mode ?? ((row.payment_status === 'PAID' && row.tx_hash) ? 'REAL' : 'MOCK'),
-    row.chain_id ?? ((row.payment_status === 'PAID' && row.tx_hash) ? 'eip155:8453' : null)
+    row.chain_id ?? ((row.payment_status === 'PAID' && row.tx_hash) ? 'eip155:8453' : null),
+    row.payer_wallet || null
   ).run();
 }
 
@@ -246,29 +270,57 @@ async function finalizeLedger(db, orderId, row) {
        rows_in=COALESCE(?, rows_in), rows_out=COALESCE(?, rows_out), product_id=COALESCE(?, product_id),
        delivery_channel=COALESCE(?, delivery_channel), delivery_status=COALESCE(?, delivery_status),
        error=COALESCE(?, error), settlement_mode=COALESCE(?, settlement_mode),
-       chain_id=COALESCE(?, chain_id), updated_at=datetime('now') WHERE order_id=?`
+       chain_id=COALESCE(?, chain_id), payer_wallet=COALESCE(?, payer_wallet), updated_at=datetime('now') WHERE order_id=?`
   ).bind(
     row.status, row.qa_status ?? null, row.qa_report ?? null, row.payment_status ?? null,
     row.amount_paid ?? null, row.amount_paid ?? null, row.price_source ?? null, row.expected_amount ?? null,
     row.quote_ref ?? null, row.file_name ?? null, row.file_ext ?? null, row.rows_in ?? null,
     row.rows_out ?? null, row.product_id ?? null, row.delivery_channel ?? null,
     row.delivery_status ?? null, row.last_error ?? null,
-    row.settlement_mode ?? null, row.chain_id ?? null, orderId
+    row.settlement_mode ?? null, row.chain_id ?? null, row.payer_wallet || null, orderId
   ).run();
+}
+
+// Migration 0011 adds payer_wallet; runtime DDL is the safety net so the
+// tier/trial code works before the migration is applied to production.
+export async function ensurePayerWalletColumn(db) {
+  try { await db.prepare('ALTER TABLE order_ledger ADD COLUMN payer_wallet TEXT').run(); }
+  catch { /* column already present, or ledger not created yet */ }
+}
+
+// Confirmation-depth handling: after facilitator settlement the receipt
+// may lag (NOT_FOUND) or sit in the latest block (PENDING_CONFIRMATION).
+// Retry/wait a bounded number of times instead of failing a paying
+// customer; callers route a still-pending gate to 202 + async recovery.
+export async function verifyPaymentWithConfirmations(env, meta, priceMeta) {
+  const retriesRaw = Number(env?.X402_CONFIRMATION_RETRIES ?? 5);
+  const retries = Number.isFinite(retriesRaw) ? Math.min(10, Math.max(0, Math.floor(retriesRaw))) : 5;
+  const delayRaw = Number(env?.X402_CONFIRMATION_DELAY_MS ?? 2000);
+  const delayMs = Number.isFinite(delayRaw) ? Math.min(5000, Math.max(0, delayRaw)) : 2000;
+  let gate = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0 && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const receipt = await fetchReceipt(env, meta.tx_hash);
+    gate = evaluatePaymentSafe(receipt, priceMeta, meta.tx_hash, '0x2105');
+    if (gate.payment_status !== 'PENDING_CONFIRMATION' && gate.payment_status !== 'NOT_FOUND') break;
+  }
+  return gate;
 }
 
 // Reconcile a facilitator-confirmed settlement when downstream processing throws.
  // Existing claims are updated in place; INSERT OR IGNORE alone is unsafe because it
  // can silently leave an existing PENDING/NOT_CHECKED row unchanged.
-export async function markSettlementReview(db, { order_id, client_email, tx_hash, product_id, error }) {
+export async function markSettlementReview(db, { order_id, client_email, tx_hash, product_id, error, price_source = null, expected_amount = null, payer_wallet = null }) {
   const existing = await db.prepare("SELECT order_id,tx_hash FROM order_ledger WHERE order_id=?").bind(String(order_id)).first();
   const message = "X402_POST_SETTLEMENT_PROCESS_ERROR: " + String(error || "unknown downstream error");
   if (existing) {
-    await db.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED',payment_status='PAID',tx_hash=CASE WHEN tx_hash IS NULL OR tx_hash='' THEN ? ELSE tx_hash END,product_id=COALESCE(product_id,?),settlement_mode='REAL',chain_id='eip155:8453',error=?,updated_at=datetime('now') WHERE order_id=?")
-      .bind(String(tx_hash),String(product_id),message,String(order_id)).run();
+    await ensurePayerWalletColumn(db);
+    await db.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED',payment_status='PAID',tx_hash=CASE WHEN tx_hash IS NULL OR tx_hash='' THEN ? ELSE tx_hash END,product_id=COALESCE(product_id,?),price_source=COALESCE(?,price_source),expected_amount=COALESCE(?,expected_amount),payer_wallet=COALESCE(?,payer_wallet),settlement_mode='REAL',chain_id='eip155:8453',error=?,updated_at=datetime('now') WHERE order_id=?")
+      .bind(String(tx_hash),String(product_id),price_source,expected_amount,payer_wallet||null,message,String(order_id)).run();
   } else {
-    await db.prepare("INSERT INTO order_ledger (order_id,client_email,tx_hash,product_id,status,payment_status,settlement_mode,chain_id,error,updated_at) VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))")
-      .bind(String(order_id),String(client_email).trim().toLowerCase(),String(tx_hash),String(product_id),"REVIEW_REQUIRED","PAID","REAL","eip155:8453",message).run();
+    await ensurePayerWalletColumn(db);
+    await db.prepare("INSERT INTO order_ledger (order_id,client_email,tx_hash,product_id,status,payment_status,price_source,expected_amount,payer_wallet,settlement_mode,chain_id,error,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))")
+      .bind(String(order_id),String(client_email||'').trim().toLowerCase(),String(tx_hash),String(product_id),"REVIEW_REQUIRED","PAID",price_source,expected_amount,payer_wallet||null,"REAL","eip155:8453",message).run();
   }
   return { order_id:String(order_id), status:"REVIEW_REQUIRED", payment_status:"PAID", settlement_mode:"REAL", chain_id:"eip155:8453" };
 }
@@ -321,7 +373,9 @@ export async function processOrder(db, env, input) {
     __file_name: input.__file_name,
     __test_mode: input.__test_mode === true,
     __delivery_mode: input.__delivery_mode,
+    __payer_wallet: input.__payer_wallet,
   }, hasFile, env);
+  await ensurePayerWalletColumn(db);
   if (input.__order_id) meta.order_id = String(input.__order_id); // stable id for idempotency tests
   const requestedSettlementMode = String(input.__settlement_mode || '').trim().toUpperCase();
   const settlementMode = requestedSettlementMode || (meta.test_mode ? 'MOCK' : (String(env.SETTLEMENT_MODE || '').trim().toUpperCase() || (String(env.PAYMENT_PROVIDER || '').toUpperCase() === 'BASE_RPC' ? 'REAL' : 'MOCK')));
@@ -388,17 +442,23 @@ export async function processOrder(db, env, input) {
     const a = await audit(db, 'order', meta.order_id, meta, 'REJECTED', reason);
     return { order_id: meta.order_id, order_status: 'REJECTED', reason, audit: a, latency_ms: Date.now() - t0 };
   }
-  // Product contract: starter scope is capped at 5,000 parsed data rows. Reject before
-  // quote/payment processing so an oversized upload never consumes a payment transaction.
-  if (rows.length > MAX_DATA_ROWS) {
-    const reason = 'ROW_LIMIT_EXCEEDED: maximum ' + MAX_DATA_ROWS + ' data rows';
+  // Per-tier row cap (trial 200 / agent 1,000 / standard 5,000). Reject
+  // before quote/payment processing so an oversized upload never
+  // consumes a payment transaction. The x402 route enforces the same cap
+  // before settlement; this is the defense-in-depth check.
+  const x402Tier = input.__x402_expected_amount !== undefined
+    ? (tierById(input.__x402_tier_id) || paidTierByAmountUsdc(input.__x402_expected_amount))
+    : null;
+  const maxRows = x402Tier ? x402Tier.max_rows : MAX_DATA_ROWS;
+  if (rows.length > maxRows) {
+    const reason = 'ROW_LIMIT_EXCEEDED: maximum ' + maxRows + ' data rows' + (x402Tier ? ' for tier ' + x402Tier.id : '');
     await insertLedger(db, {
       order_id: meta.order_id, client_email: meta.client_email, tx_hash: meta.tx_hash, product_id: meta.product_id,
       status: 'REJECTED', payment_status: 'NOT_CHECKED', file_name: meta.file_name, file_ext: meta.file_ext,
       rows_in: rows.length, rows_out: 0, last_error: reason,
     });
     const a = await audit(db, 'order', meta.order_id, meta, 'REJECTED', reason);
-    return { order_id: meta.order_id, order_status: 'REJECTED', reason, audit: a, latency_ms: Date.now() - t0 };
+    return { order_id: meta.order_id, order_status: 'REJECTED', reason, max_rows: maxRows, tier: x402Tier?.id || null, audit: a, latency_ms: Date.now() - t0 };
   }
 
   let gate;   // the node-that-actually-ran payment result (Evaluate Payment or Apply Test Prepay)
@@ -409,36 +469,61 @@ export async function processOrder(db, env, input) {
   } else if (input.__x402_expected_amount !== undefined) {
     const x402Amount = Number(input.__x402_expected_amount);
     const x402ProductId = String(input.__x402_product_id || '').trim();
+    const tier = x402Tier;
     const product = await db.prepare("SELECT product_id,status,price_usdc FROM products WHERE product_id=?").bind(x402ProductId).first();
-    if (!product || String(product.status) !== 'ACTIVE' || Number(product.price_usdc) !== x402Amount) {
-      // The facilitator has already confirmed settlement before this pipeline is entered.
-      // Preserve the payment as PAID/REAL and require reconciliation if product state raced.
-      await db.prepare("INSERT OR IGNORE INTO order_ledger (order_id,client_email,tx_hash,product_id,status,payment_status,amount_paid,expected_amount,price_source,settlement_mode,chain_id,error,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))")
-        .bind(meta.order_id,meta.client_email,meta.tx_hash,x402ProductId,'REVIEW_REQUIRED','PAID',x402Amount,x402Amount,'X402',settlementMode,chainId,'X402_PRODUCT_PRICE_MISMATCH_AFTER_SETTLEMENT').run();
-      await db.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED',payment_status='PAID',amount_paid=COALESCE(amount_paid,?),expected_amount=COALESCE(expected_amount,?),settlement_mode=?,chain_id=?,error='X402_PRODUCT_PRICE_MISMATCH_AFTER_SETTLEMENT',updated_at=datetime('now') WHERE order_id=?")
-        .bind(x402Amount,x402Amount,settlementMode,chainId,meta.order_id).run();
+    // Product row carries the canonical standard price; the settled amount
+    // must match a paid tier exactly. Any race here preserves the payment.
+    if (!tier || !product || String(product.status) !== 'ACTIVE' || Number(product.price_usdc) !== STANDARD_TIER.price_usdc) {
+      await markSettlementReview(db, {
+        order_id: meta.order_id, client_email: meta.client_email, tx_hash: meta.tx_hash,
+        product_id: x402ProductId, error: 'X402_PRODUCT_PRICE_MISMATCH_AFTER_SETTLEMENT',
+        price_source: tier?.price_source || 'X402', expected_amount: x402Amount, payer_wallet: meta.payer_wallet,
+      });
       const a = await audit(db, 'order', meta.order_id, meta, 'REVIEW_REQUIRED', 'X402_PRODUCT_PRICE_MISMATCH_AFTER_SETTLEMENT');
-      return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', message: 'Settlement was confirmed, but product state/price changed. Payment preserved for founder reconciliation.', audit: a, latency_ms: Date.now() - t0 };
+      return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', tier: tier?.id || null, price_source: tier?.price_source || null, message: 'Settlement was confirmed, but product state/price changed. Payment preserved for reconciliation; do not pay again.', audit: a, latency_ms: Date.now() - t0 };
     }
-    priceMeta = { ...meta, expected_amount: x402Amount, price_source: 'X402', price_ok: true, quote_ref: 'x402', product_id: x402ProductId };
+    priceMeta = { ...meta, expected_amount: tier.price_usdc, price_source: tier.price_source, tier_id: tier.id, price_ok: true, quote_ref: 'x402:' + tier.id, product_id: x402ProductId };
     assertKnownPaymentProvider(env);
     await db.prepare(
-      "INSERT OR IGNORE INTO order_ledger (order_id, client_email, tx_hash, product_id, status, payment_status, settlement_mode, chain_id) VALUES (?, ?, ?, ?, 'PENDING', 'NOT_CHECKED', ?, ?)"
-    ).bind(meta.order_id, meta.client_email, meta.tx_hash, x402ProductId, settlementMode, chainId).run();
+      "INSERT OR IGNORE INTO order_ledger (order_id, client_email, tx_hash, product_id, status, payment_status, price_source, expected_amount, payer_wallet, settlement_mode, chain_id) VALUES (?, ?, ?, ?, 'PENDING', 'NOT_CHECKED', ?, ?, ?, ?, ?)"
+    ).bind(meta.order_id, meta.client_email, meta.tx_hash, x402ProductId, tier.price_source, tier.price_usdc, meta.payer_wallet || null, settlementMode, chainId).run();
     const claimed = await db.prepare("SELECT order_id FROM order_ledger WHERE tx_hash=? LIMIT 1").bind(meta.tx_hash).first();
     if (!claimed || String(claimed.order_id) !== String(meta.order_id)) {
       const a = await audit(db, 'order', meta.order_id, meta, 'DUPLICATE_TX', 'tx_hash already claimed');
-      return { order_id: meta.order_id, order_status: 'DUPLICATE_TX', message: 'This x402 settlement transaction was already used.', audit: a, latency_ms: Date.now() - t0 };
+      return { order_id: meta.order_id, order_status: 'DUPLICATE_TX', tier: tier.id, price_source: tier.price_source, message: 'This x402 settlement transaction was already used.', audit: a, latency_ms: Date.now() - t0 };
     }
-    const receipt = await fetchReceipt(env, meta.tx_hash);
-    gate = evaluatePaymentSafe(receipt, priceMeta, meta.tx_hash, '0x2105');
+    // Confirmation depth: retry/wait for the receipt to be buried instead
+    // of failing a customer whose payment the facilitator already settled.
+    gate = await verifyPaymentWithConfirmations(env, meta, priceMeta);
+    if (gate.payment_status === 'PENDING_CONFIRMATION' || gate.payment_status === 'NOT_FOUND') {
+      // Still pending after bounded retries: persist the paid input and
+      // return PENDING_CONFIRMATION (route maps to 202). The recovery
+      // sweep re-verifies and delivers; never a 500, never pay again.
+      const storage = getFileStorage(env);
+      await putFileIfAbsent(storage, db, meta.order_id, 'original', meta.file_name || 'input.' + meta.file_ext, input.__file_bytes);
+      const deliveryMode = String(input.__delivery_mode || 'API').trim().toUpperCase();
+      await finalizeLedger(db, meta.order_id, {
+        status: 'PENDING_CONFIRMATION', payment_status: 'PENDING_CONFIRMATION',
+        amount_paid: tier.price_usdc, price_source: tier.price_source, expected_amount: tier.price_usdc,
+        quote_ref: priceMeta.quote_ref, product_id: x402ProductId, payer_wallet: meta.payer_wallet,
+        file_name: meta.file_name, file_ext: meta.file_ext, rows_in: rows.length,
+        delivery_channel: deliveryMode.toLowerCase(), delivery_status: 'PENDING',
+        settlement_mode: settlementMode, chain_id: chainId,
+        last_error: 'X402_CONFIRMATION_PENDING: ' + String(gate.payment_detail || gate.payment_status),
+      });
+      const a = await audit(db, 'order', meta.order_id, meta, 'PENDING_CONFIRMATION', gate.payment_status);
+      return { order_id: meta.order_id, order_status: 'PENDING_CONFIRMATION', payment_status: 'PENDING_CONFIRMATION',
+        tier: tier.id, price_source: tier.price_source, amount_paid: tier.price_usdc,
+        message: 'Payment settled; awaiting on-chain confirmations. Do not pay again — poll the order-status endpoint; delivery completes automatically once confirmed.',
+        audit: a, latency_ms: Date.now() - t0 };
+    }
     if (gate.payment_status !== 'PAID') {
-      // Facilitator settlement is already confirmed. A lagging/mismatched independent
-      // receipt check must trigger reconciliation, never erase the confirmed payment.
-      await db.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED',payment_status='PAID',amount_paid=COALESCE(amount_paid,?),expected_amount=?,price_source='X402',product_id=?,settlement_mode=?,chain_id=?,error=?,updated_at=datetime('now') WHERE order_id=?")
-        .bind(x402Amount,x402Amount,x402ProductId,settlementMode,chainId,'X402_RECEIPT_RECONCILIATION_REQUIRED: '+String(gate.payment_detail||gate.payment_status),meta.order_id).run();
+      // Facilitator settlement is already confirmed. A mismatched independent
+      // receipt check must trigger reconciliation, never erase the payment.
+      await db.prepare("UPDATE order_ledger SET status='REVIEW_REQUIRED',payment_status='PAID',amount_paid=COALESCE(amount_paid,?),expected_amount=?,price_source=?,product_id=?,payer_wallet=COALESCE(?,payer_wallet),settlement_mode=?,chain_id=?,error=?,updated_at=datetime('now') WHERE order_id=?")
+        .bind(tier.price_usdc,tier.price_usdc,tier.price_source,x402ProductId,meta.payer_wallet||null,settlementMode,chainId,'X402_RECEIPT_RECONCILIATION_REQUIRED: '+String(gate.payment_detail||gate.payment_status),meta.order_id).run();
       const a = await audit(db, 'order', meta.order_id, meta, 'REVIEW_REQUIRED', gate.payment_detail || gate.payment_status);
-      return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', message: 'Facilitator confirmed settlement but independent receipt verification needs reconciliation. Payment remains recorded as PAID.', audit: a, latency_ms: Date.now() - t0 };
+      return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', tier: tier.id, price_source: tier.price_source, message: 'Facilitator confirmed settlement but independent receipt verification needs reconciliation. Payment remains recorded as PAID; do not pay again.', audit: a, latency_ms: Date.now() - t0 };
     }
   } else {
     // A tx_hash already claimed by another order is a duplicate regardless of
@@ -501,8 +586,7 @@ export async function processOrder(db, env, input) {
     }
 
     // --- Payment gate (Evaluate Payment via provider adapter; fixtures are SYNTHETIC) ---
-    const receipt = await fetchReceipt(env, meta.tx_hash);
-    gate = evaluatePaymentSafe(receipt, priceMeta, meta.tx_hash, '0x2105');
+    gate = await verifyPaymentWithConfirmations(env, meta, priceMeta);
     if (gate.payment_status === 'PENDING_CONFIRMATION') {
       // Paid but not yet buried: preserve the tx claim and route to review.
       // Never PAYMENT_FAILED (that would invite a duplicate payment) and
@@ -546,10 +630,34 @@ export async function processOrder(db, env, input) {
     }
   }
 
+  return finalizePaidOrder(db, env, {
+    meta, gate, priceMeta, rows, fileBytes: input.__file_bytes,
+    deliveryMode: input.__delivery_mode, settlementMode, chainId, t0,
+  });
+}
+
+async function putFileIfAbsent(storage, db, orderId, kind, fileName, bytes) {
+  try {
+    return await storage.put(db, orderId, kind, fileName, bytes);
+  } catch (error) {
+    if (!/UNIQUE constraint/i.test(String(error?.message || error))) throw error;
+    const existing = await storage.get(db, orderId, kind);
+    if (!existing) throw error;
+    return { stored: true, duplicate: true, file_kind: kind };
+  }
+}
+
+// Shared completion for a payment-confirmed order: preserve input, clean,
+// store audit/cleaned/change-log artifacts, deliver (immediate API/A2A
+// response, or legacy email outbox), finalize ledger. Used by the live
+// pipeline and by pending-confirmation recovery.
+export async function finalizePaidOrder(db, env, { meta, gate, priceMeta, rows, fileBytes, deliveryMode, settlementMode, chainId, t0 = Date.now(), originalAlreadyStored = false }) {
   // --- Preserve the paid input before transformation/delivery ---
   // Original bytes are retained under a unique file kind; no overwrite is allowed.
   const storage = getFileStorage(env);
-  await storage.put(db, meta.order_id, 'original', meta.file_name || 'input.' + meta.file_ext, input.__file_bytes);
+  if (!originalAlreadyStored) {
+    await putFileIfAbsent(storage, db, meta.order_id, 'original', meta.file_name || 'input.' + meta.file_ext, fileBytes);
+  }
 
   // --- Clean and QA ---
   const qa = cleanAndQA(meta, gate, rows);
@@ -579,26 +687,31 @@ export async function processOrder(db, env, input) {
 
   // --- Build delivery files + store (ports Build Clean CSV / QA report / convertToFile) ---
   const cleanCsv = buildCleanCSV(qa.clean_rows);
-  const qaText = new TextEncoder().encode(qa.qa_report);
-  await storage.put(db, meta.order_id, 'clean_csv', `clean_${meta.order_id}.csv`, cleanCsv);
-  await storage.put(db, meta.order_id, 'qa_report', `qa_${meta.order_id}.txt`, qaText);
+  const qaText = new TextEncoder().encode(qa.audit_report);
+  const changeLogText = new TextEncoder().encode(qa.change_log);
+  await putFileIfAbsent(storage, db, meta.order_id, 'clean_csv', `clean_${meta.order_id}.csv`, cleanCsv);
+  await putFileIfAbsent(storage, db, meta.order_id, 'qa_report', `qa_${meta.order_id}.txt`, qaText);
+  await putFileIfAbsent(storage, db, meta.order_id, 'change_log', `change_log_${meta.order_id}.txt`, changeLogText);
 
   // --- Delivery (outbox, idempotent) ---
-  const subject = `ATLAS order ${meta.order_id} — cleaned data + QA report`;
-  const text = `Order ${meta.order_id} complete.\n\nQA: ${qa.qa_report}\n\nAttached: cleaned CSV and QA report.`;
-  const a2aDelivery = String(input.__delivery_mode || '').trim().toUpperCase() === 'A2A';
-  const dlv = a2aDelivery
+  const subject = `ATLAS order ${meta.order_id} — pre-import QA: audit report + cleaned data + change log`;
+  const text = `Order ${meta.order_id} complete.\n\n${qa.audit_report}\n\nChange log:\n${qa.change_log}\n\nAttached: cleaned CSV, QA audit report, change log.`;
+  const mode = String(deliveryMode || 'EMAIL').trim().toUpperCase();
+  const a2aDelivery = mode === 'A2A';
+  const apiDelivery = mode === 'API';
+  const immediateDelivery = a2aDelivery || apiDelivery;
+  const dlv = immediateDelivery
     ? { delivery_status: 'AVAILABLE', delivery_error: null, duplicate: false, attempts: 0 }
-    : await deliverOrder(db, env, meta.order_id, meta.client_email, subject, text, ['clean_csv', 'qa_report']);
+    : await deliverOrder(db, env, meta.order_id, meta.client_email, subject, text, ['clean_csv', 'qa_report', 'change_log']);
 
   // --- Final ledger (ports Log Delivered / Respond Final) ---
-  const finalStatus = dlv.delivery_status === 'SENT' || (a2aDelivery && dlv.delivery_status === 'AVAILABLE') ? 'DELIVERED' : 'DELIVERY_FAILED';
+  const finalStatus = dlv.delivery_status === 'SENT' || (immediateDelivery && dlv.delivery_status === 'AVAILABLE') ? 'DELIVERED' : 'DELIVERY_FAILED';
   const finalRow = {
     status: finalStatus, qa_status: 'PASS', qa_report: qa.qa_report,
     payment_status: qa.payment_status, amount_paid: qa.amount_paid,
     price_source: qa.price_source, expected_amount: qa.expected_amount, quote_ref: qa.quote_ref, product_id: priceMeta.product_id,
     file_name: meta.file_name, file_ext: meta.file_ext, rows_in: qa.rows_in, rows_out: qa.rows_out,
-    delivery_channel: a2aDelivery ? 'a2a' : 'email', delivery_status: dlv.delivery_status,
+    delivery_channel: a2aDelivery ? 'a2a' : (apiDelivery ? 'api' : 'email'), delivery_status: dlv.delivery_status, payer_wallet: meta.payer_wallet,
     settlement_mode: settlementMode, chain_id: chainId,
     last_error: dlv.delivery_error || null,
   };
@@ -616,12 +729,96 @@ export async function processOrder(db, env, input) {
     evidence: {status: finalStatus, delivery_status: dlv.delivery_status, qa_status: 'PASS'}
   });
   if (!meta.test_mode) { try { await emitAgentEvent(db,{type:finalStatus === 'DELIVERED' ? 'order.completed' : 'order.failed',data:{order_id:meta.order_id,status:finalStatus,product_id:meta.product_id}}); } catch {} }
+  const tierId = priceMeta.tier_id || null;
   return {
     order_id: meta.order_id,
-    order_status: finalStatus, delivery: dlv, qa_report: qa.qa_report, product_id: priceMeta.product_id, quote_ref: qa.quote_ref,
+    order_status: finalStatus, delivery: dlv, qa_report: qa.qa_report, audit_report: qa.audit_report,
+    change_log: qa.change_log, change_counts: qa.change_counts,
+    product_id: priceMeta.product_id, quote_ref: qa.quote_ref, tier: tierId, price_source: qa.price_source,
     rows_in: qa.rows_in, rows_out: qa.rows_out,
     payment_status: qa.payment_status, amount_paid: qa.amount_paid,
+    ...(immediateDelivery ? { artifacts: {
+      cleaned_csv: new TextDecoder().decode(cleanCsv),
+      qa_report: qa.audit_report,
+      change_log: qa.change_log,
+    } } : {}),
     reputation,
-    message: a2aDelivery ? 'Order processed. Results are available through authenticated A2A task retrieval.' : 'Order processed. Delivery by email.', audit: a, latency_ms: Date.now() - t0,
+    message: a2aDelivery
+      ? 'Pre-import QA complete. Audit report, cleaned file, and change log are in the A2A artifacts.'
+      : apiDelivery
+        ? 'Pre-import QA complete. Audit report, cleaned file, and change log are in this response; poll order status with your order id + tx hash if needed. Email delivery is not promised.'
+        : 'Order processed. Delivery by email.',
+    audit: a, latency_ms: Date.now() - t0,
   };
 }
+
+// Async recovery for PENDING_CONFIRMATION orders: re-verify the settled
+// tx and, once buried, complete delivery from the persisted original
+// file. Idempotent: only PENDING_CONFIRMATION rows are touched, file
+// puts are if-absent, and a still-pending receipt changes nothing.
+export async function completePendingX402Order(db, env, orderId) {
+  await ensurePayerWalletColumn(db);
+  const row = await db.prepare('SELECT * FROM order_ledger WHERE order_id = ?').bind(String(orderId)).first();
+  if (!row || String(row.status) !== 'PENDING_CONFIRMATION') {
+    return { order_id: String(orderId), order_status: row ? String(row.status) : 'NOT_FOUND', recovered: false };
+  }
+  const tier = tierById(String(row.quote_ref || '').replace(/^x402:/, '')) || paidTierByAmountUsdc(row.expected_amount);
+  const meta = prepareOrderMeta({
+    client_email: row.client_email, tx_hash: row.tx_hash, __file_name: row.file_name,
+    __delivery_mode: String(row.delivery_channel || 'api').toUpperCase(),
+    __payer_wallet: row.payer_wallet,
+  }, 'data', env);
+  meta.order_id = String(row.order_id);
+  const priceMeta = { ...meta, expected_amount: Number(row.expected_amount), price_source: row.price_source,
+    tier_id: tier?.id || null, quote_ref: row.quote_ref, product_id: row.product_id };
+  const gate = await verifyPaymentWithConfirmations(
+    { ...env, X402_CONFIRMATION_RETRIES: env?.X402_CONFIRMATION_RETRIES ?? 2 }, meta, priceMeta);
+  if (gate.payment_status === 'PENDING_CONFIRMATION' || gate.payment_status === 'NOT_FOUND') {
+    return { order_id: meta.order_id, order_status: 'PENDING_CONFIRMATION', recovered: false };
+  }
+  if (gate.payment_status !== 'PAID') {
+    await finalizeLedger(db, meta.order_id, {
+      status: 'REVIEW_REQUIRED', payment_status: 'PAID', amount_paid: Number(row.expected_amount),
+      price_source: row.price_source, expected_amount: Number(row.expected_amount),
+      last_error: 'X402_RECEIPT_RECONCILIATION_REQUIRED: ' + String(gate.payment_detail || gate.payment_status),
+    });
+    return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', recovered: false };
+  }
+  const storage = getFileStorage(env);
+  const original = await storage.get(db, meta.order_id, 'original');
+  if (!original?.bytes) {
+    await finalizeLedger(db, meta.order_id, {
+      status: 'REVIEW_REQUIRED', payment_status: 'PAID', amount_paid: Number(row.expected_amount),
+      last_error: 'X402_PENDING_ORIGINAL_FILE_MISSING',
+    });
+    return { order_id: meta.order_id, order_status: 'REVIEW_REQUIRED', recovered: false };
+  }
+  const rows = meta.file_ext === 'xlsx' ? await extractXLSX(original.bytes) : extractCSV(original.bytes);
+  const result = await finalizePaidOrder(db, env, {
+    meta, gate, priceMeta, rows, fileBytes: original.bytes,
+    deliveryMode: String(row.delivery_channel || 'api').toUpperCase(),
+    settlementMode: row.settlement_mode || 'REAL', chainId: row.chain_id || 'eip155:8453',
+    originalAlreadyStored: true,
+  });
+  return { ...result, recovered: result.order_status === 'DELIVERED' };
+}
+
+export async function recoverPendingX402Orders(db, env, { limit = 20 } = {}) {
+  const n = Math.min(50, Math.max(1, Number(limit) || 20));
+  let rows = [];
+  try {
+    const q = await db.prepare("SELECT order_id FROM order_ledger WHERE status = 'PENDING_CONFIRMATION' ORDER BY created_at ASC LIMIT ?").bind(n).all();
+    rows = q?.results || [];
+  } catch { return { checked: 0, delivered: 0, still_pending: 0, review_required: 0 }; }
+  const counts = { checked: rows.length, delivered: 0, still_pending: 0, review_required: 0 };
+  for (const r of rows) {
+    try {
+      const res = await completePendingX402Order(db, env, r.order_id);
+      if (res.order_status === 'DELIVERED') counts.delivered++;
+      else if (res.order_status === 'PENDING_CONFIRMATION') counts.still_pending++;
+      else counts.review_required++;
+    } catch { counts.review_required++; }
+  }
+  return counts;
+}
+

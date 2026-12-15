@@ -45,8 +45,8 @@ async function waitUp(url) {
   }
   throw new Error('local endpoint did not start: ' + url);
 }
-function signatureFor(requirements, nonce, acceptedOverrides = {}) {
-  const accepted = requirements.accepts[0];
+function signatureFor(requirements, nonce, acceptedOverrides = {}, tierId = 'standard', from = '0x' + 'a'.repeat(40)) {
+  const accepted = requirements.accepts.find(a => a.extra?.tier_id === tierId) || requirements.accepts[0];
   return Buffer.from(JSON.stringify({
     x402Version: 2,
     accepted: {
@@ -57,7 +57,7 @@ function signatureFor(requirements, nonce, acceptedOverrides = {}) {
       amount: accepted.amount,
       ...acceptedOverrides,
     },
-    payload: { authorization: { nonce }, testFixture: true },
+    payload: { authorization: { nonce, from }, testFixture: true },
   })).toString('base64');
 }
 async function postPaid(nonce, requirements) {
@@ -159,6 +159,7 @@ test('real local x402 route verifies, settles through mock facilitator, processe
   assert.equal(discovery.status, 402);
   const requirements = await discovery.json();
   assert.equal(requirements.x402Version, 2);
+  assert.deepEqual(requirements.accepts.map(a => a.extra.tier_id), ['trial', 'agent', 'standard']);
   assert.equal(requirements.accepts[0].network, 'eip155:8453');
   assert.equal(requirements.accepts[0].asset.toLowerCase(), '0x833589fc d6edb6e08f4c7c32d4f71b54bda02913'.replaceAll(' ', ''));
   assert.equal(requirements.accepts[0].payTo.toLowerCase(), WALLET.toLowerCase());
@@ -386,6 +387,61 @@ test('scheduled recovery updates real local D1 rows and preserves a settled orde
 });
 
 
+test('tiered x402: HEAD challenge, agent direct purchase, trial once per customer, row cap pre-settle', async () => {
+  const head = await fetch(BASE + '/x402/atlas_ai_data_qa_v1', { method: 'HEAD' });
+  assert.equal(head.status, 402);
+  assert.ok(head.headers.get('PAYMENT-REQUIRED'));
+  const requirements = await (await fetch(BASE + '/x402/atlas_ai_data_qa_v1')).json();
+
+  // Agent tier direct purchase (no A2A task, no email): immediate artifacts.
+  const agentRes = await fetch(BASE + '/x402/atlas_ai_data_qa_v1', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'PAYMENT-SIGNATURE': signatureFor(requirements, 'agent-tier-nonce-001', {}, 'agent') },
+    body: JSON.stringify({ file_name: 'agent.csv', file_base64: fileBase64 }),
+  });
+  const agentBody = await agentRes.json();
+  assert.equal(agentRes.status, 200, JSON.stringify(agentBody));
+  assert.equal(agentBody.order.tier, 'agent');
+  assert.equal(agentBody.order.price_source, 'X402_AGENT');
+  assert.match(agentBody.order.artifacts.cleaned_csv, /Alice,10/);
+  assert.match(agentBody.order.change_log, /dedupe_exact: 1/);
+  assert.ok(agentBody.order_status_url.includes('/orders/'));
+
+  // Order status with tx_hash returns artifacts; wrong tx is denied.
+  const statusRes = await fetch(agentBody.order_status_url);
+  assert.equal(statusRes.status, 200);
+  assert.equal((await statusRes.json()).order_status, 'DELIVERED');
+  const denied = await fetch(BASE + '/orders/' + agentBody.order.order_id + '?tx_hash=0x' + '9'.repeat(64));
+  assert.equal(denied.status, 403);
+
+  // Trial: first succeeds, repeat (same email+wallet, fresh nonce) is
+  // refused 409 BEFORE verify/settle.
+  const trialPost = (nonce) => fetch(BASE + '/x402/atlas_ai_data_qa_v1', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'PAYMENT-SIGNATURE': signatureFor(requirements, nonce, {}, 'trial') },
+    body: JSON.stringify({ client_email: 'trial-customer@example.test', file_name: 'trial.csv', file_base64: fileBase64 }),
+  });
+  const trialFirst = await trialPost('trial-nonce-001');
+  assert.equal(trialFirst.status, 200, JSON.stringify(await trialFirst.clone().json()));
+  const verifyBefore = calls.verify.length;
+  const settleBefore = calls.settle.length;
+  const trialRepeat = await trialPost('trial-nonce-002');
+  assert.equal(trialRepeat.status, 409);
+  assert.equal((await trialRepeat.json()).error, 'TRIAL_ALREADY_USED');
+  assert.equal(calls.verify.length, verifyBefore, 'repeat trial must not reach verify');
+  assert.equal(calls.settle.length, settleBefore, 'repeat trial must not reach settle');
+
+  // Trial row cap: 201 rows refused 413 before settlement.
+  const bigCsv = 'a\n' + Array.from({ length: 201 }, (_, i) => String(i)).join('\n');
+  const capped = await fetch(BASE + '/x402/atlas_ai_data_qa_v1', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'PAYMENT-SIGNATURE': signatureFor(requirements, 'trial-cap-nonce', {}, 'trial', '0x' + 'c'.repeat(40)) },
+    body: JSON.stringify({ client_email: 'cap@example.test', file_name: 'big.csv', file_base64: Buffer.from(bigCsv).toString('base64') }),
+  });
+  assert.equal(capped.status, 413);
+  assert.equal(calls.settle.length, settleBefore, 'row-cap refusal must not settle');
+});
+
 // Classification gate: the intentionally paused product must produce the expected
 // configuration 503; enabling it in LOCAL D1 only must expose x402 requirements
 // (402), without invoking the facilitator or settling a payment.
@@ -420,7 +476,8 @@ test('paused product 503 is classified as expected; active local fixture returns
     assert.equal(active.status, 402, 'active product must advertise payment requirements without charging');
     const requirements = await active.json();
     assert.equal(requirements.x402Version, 2);
-    assert.equal(requirements.accepts[0].network, 'eip155:8453');
+    assert.deepEqual(requirements.accepts.map(a => a.extra.tier_id), ['trial', 'agent', 'standard']);
+  assert.equal(requirements.accepts[0].network, 'eip155:8453');
     assert.equal(calls.verify.length, verifyCountBefore, 'GET discovery must not call payment verification');
     assert.equal(calls.settle.length, settleCountBefore, 'GET discovery must never settle payment');
   } finally {

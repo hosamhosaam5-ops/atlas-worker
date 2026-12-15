@@ -1,79 +1,80 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-15 (development wave: free preview endpoint, PR
-#192/#104 implemented, Clean v1 retirement switch, e2e mock journey test,
-CEO cadence/decision log, migration 0008 — on top of Telegram removal +
-CEO appointment and Waves 1–3).
+Last updated: 2026-12-16 (CEO launch: tiered x402, direct API delivery,
+confirmation-depth recovery, discovery completeness, demand-window MCP
+tool, Clean v1 retirement config, migration 0011 — branch
+`ceo-launch-2026-12-16`, not yet deployed at time of writing).
 If another document disagrees with this file, this file wins until it is updated.
+Sections below "Deploy" are historical record; where they conflict with
+this launch section, this section wins.
 
 ## What ATLAS is
 
-A semi-autonomous digital company selling one real service family:
-CSV/XLSX data cleaning and QA, paid in USDC on Base via x402. **Founder
-order 2026-12-15: Muse is appointed CEO/developer from that moment,
-Telegram is cancelled immediately and entirely, and the founder channel
-is Muse chat.** The planned GitHub failure-alert workflow step is
-cancelled, not pending. Binding limits: budget **$0 — everything must
-stay free** (no paid services, no spending, no live-payment experiments,
-payment proof MOCK only); no external contact/negotiation without founder
-approval; no revenue claims without evidence; behavior changes need
-founder approval; silence is not consent. See
-`docs/approved-behaviors.md` §8.
+A semi-autonomous digital company selling deterministic pre-import QA
+for CSV/XLSX — audit report, cleaned file, change log — paid per file in
+USDC on Base via x402, for humans and AI agents. Founder order
+2026-12-15: **Muse is appointed CEO/developer, Telegram is cancelled
+entirely, founder channel is Muse chat.** Founder CEO mandate
+2026-12-16: **real x402/USDC revenue authorized** (supersedes MOCK-only),
+budget **$0 spend**, no false claims, revenue only with on-chain
+evidence, market the company and get clients until real revenue. See
+`docs/approved-behaviors.md` §8–§9 and `docs/decision-log.md`.
 
 ## Honest state today
 
-- **Zero sales and zero proven real payments to date.** `paid_orders=0`;
-  facilitator fees and net amounts are UNKNOWN. Payment proof stays
-  **MOCK only** — the founder cannot do live payment proof right now, and no
-  document may claim revenue without on-chain evidence.
-- **One official offer, still PAUSED.** Wave 3 merged the two cleaning
-  products into a single offer definition (`src/core/offer.js`):
-  free preview (truncated, ≤10 rows), trial 0.01 USDC ≤200 rows
-  (**one per customer** — that limit is the anti-arbitrage mechanism),
-  standard 15 USDC ≤5,000 rows, one engine
-  (`src/data-cleaning/engine.js`) for every tier. The offer is **not
-  live**: discovery/human surfaces say do not pay and x402/checkout
-  return 503 while paused. Defining tiers did not launch anything.
-- **Clean v1 is still deployed** on workers.dev as a separate worker
-  (0.01 USDC, up to 200 rows, free preview). Its engine
-  (`src/clean-v1/engine.js`) is **deprecated for the official offer**
-  (200-row/100KB cap) and kept only because that worker and its tests
-  pin it. A retirement switch now exists (`CLEAN_V1_RETIRED`, default
-  off = still serving; see Development wave below for the exact flip
-  step). The founder still needs to decide when to flip it so only one
-  offer is purchasable anywhere.
-- Live in production (old build, see Deploy): Telegram founder channel —
-  **still live in prod until this version is deployed**, because production
-  runs the pre-Wave-1 build. In this code Telegram is fully removed:
-  `/webhook/telegram` and `/internal/telegram-test` return 410
-  `TELEGRAM_REMOVED`, `/health` reports `telegram:"REMOVED"`,
-  `founder_channel:"muse_chat"`, `alerts:"durable_log_only"`. AI router
-  (Workers AI first, OpenRouter fallback), Tavily web search, BASE_RPC
-  payment verification in code, crons.
-- Mock/planned: customer email delivery (MOCK; Resend adapter is
-  free-tier-ready but not enabled), live payment proof, R2 bucket
-  (abstraction shipped, bucket not created — see Wave 3 manual steps).
-- Human path exists in code: landing `/` + `/offer` (with a free-preview
-  form), `/support` (refund/retention policy), `POST /preview` (free,
-  first 10 cleaned rows + QA counts, stores nothing, works while paused),
-  `POST /checkout` (honest 503 while paused, mock labeled). Not deployed
-  yet (see Deploy).
-- Demand scan runs every 15 minutes; zero qualified requests so far, and the
-  official measurement window has not started (see criterion below).
-- **Wave 1 hardening is merged to `main`** (PR #261, merge commit
-  `2a6f19a`, 2026-12-15) but **not yet deployed**: production `/health`
-  checked 2026-12-15 still reports
-  `git_sha=19c0c000c37bcad50009114aed6cf49f41d2797a`, an older ancestor of
-  `main`. Merged is not deployed (see Deploy below).
-- The `ATLAS isolated D1 commercial integration` workflow failed in ~32s on
-  `2a6f19a`. Diagnosis: the full `/run` suite passes locally (8 assertions,
-  D1 shim + miniflare), and `test/d1-integration-local.test.mjs` now runs
-  that same suite in the ordinary CI gate against a `node:sqlite` D1 shim
-  with the workflow's schema files — green, no Cloudflare secrets needed.
-  A 32s failure is too fast to reach the pipeline, so an early
-  infrastructure step (checkout, `npm ci`, secret check, or remote
-  schema-apply) died first; Wave 1 pipeline code is exonerated. If the
-  remote workflow fails again, read its first failing step, not the suite.
+- **Production before this branch:** deployed git_sha `72f2694`
+  (2026-12-15 evening; migrations 0008/0009/0010 applied, Telegram
+  removed, email MOCK). Live `/demand/status` on 2026-12-16:
+  `offer_active:true`, `discovery_live:true`, window `NOT_STARTED`,
+  qualified 0. Zero proven sales/revenue claimed anywhere.
+- **One official offer** (`src/core/offer.js`): free preview (QA audit
+  ≤100 rows, cleaned output truncated to 10 rows, nothing stored),
+  trial 0.01 USDC ≤200 rows **once per customer** (email AND payer
+  wallet, atomic claim before settlement — migration 0011
+  `trial_claims`), agent 1 USDC ≤1,000 rows, standard 15 USDC ≤5,000
+  rows (canonical product-row price). One deterministic engine
+  (`src/data-cleaning/engine.js`) for every tier.
+- **Delivery is the immediate API/A2A response** (audit report +
+  cleaned CSV + change log) plus `GET /orders/{order_id}?tx_hash=…`
+  status/artifact lookup. Direct x402 purchase is allowed (not
+  A2A-only). **Email is MOCK and is never promised**; readiness no
+  longer gates on email.
+- **Confirmation depth:** bounded receipt retry/wait after facilitator
+  settlement; still pending ⇒ 202 `PENDING_CONFIRMATION` with order id,
+  paid input persisted, 5-minute recovery sweep re-verifies and
+  delivers. Never a 500 to a paying customer for pending confirmations.
+- **Discovery:** `/openapi.json` (contact + `x-payment-info` per paid
+  op), `/.well-known/x402` (paid route + tier variants), agent card
+  with tier pricing, `/llms.txt`, `/sitemap.xml`, catalog/commerce
+  fixed-tier pricing with `order_endpoint` = x402 route (no
+  FOUNDER_QUOTE, no MOCK_ONLY while live). GET/HEAD on the paid route
+  returns the tiered 402 challenge when active.
+- **Clean v1 retired in config:** `CLEAN_V1_RETIRED="true"` in
+  `wrangler.clean-v1.toml`; 410 wording points at the live official
+  offer. Takes effect when the clean-v1 worker is redeployed.
+- **Demand window:** 14d/3/2/1 criterion; starts only via founder-gated
+  MCP `start_demand_window` when discovery is live (refuses otherwise);
+  scan inserts populate `intent`. Window had NOT started as of the
+  2026-12-16 mandate check.
+
+## Launch activation steps (exact, in order)
+
+1. Apply migration `0011_ceo_launch_trial_claims.sql` to production D1
+   (PRAGMA preflight for `payer_wallet`, Time Travel bookmark first).
+   Runtime DDL is only a safety net.
+2. Merge + deploy main Worker; verify `/health` git_sha, then
+   `GET /x402/atlas_ai_data_qa_v1` returns 402 with trial/agent/standard
+   accepts, `/openapi.json` carries `x-payment-info`, `/demand/status`
+   shows offer_active/discovery_live true.
+3. Confirm product row `atlas_ai_data_qa_v1`: `status=ACTIVE`,
+   `price_usdc=15`, `pricing_mode=FIXED_TIERS` (founder-gated
+   `upsert_product` if it needs fixing).
+4. Redeploy Clean v1 worker with `wrangler.clean-v1.toml`
+   (`CLEAN_V1_RETIRED="true"`); verify its routes return 410 and
+   `/health` reports `retired:true`.
+5. Start the demand window via founder-gated MCP `start_demand_window`
+   (only after step 2 verification); confirm `/demand/status` window
+   `RUNNING` with started/ends timestamps.
 
 ## Deploy (manual, founder-triggered)
 

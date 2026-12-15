@@ -31,7 +31,20 @@ Adding, removing, replacing, or changing the role of a demand source requires ex
 
 ## 4. Success criterion
 
-The approved demand-validation success criterion is **at least 3 eligible, independently verified customer requests from at least 2 distinct approved demand sources within a rolling 7-day observation window**. Do not lower the count, reduce the source diversity, widen the eligible-request definition, or change the observation period without explicit founder approval. No revenue may be claimed from a lead, prepared offer, or unconfirmed payment.
+The approved demand-validation success criterion (founder decision
+2026-12-14, delegated "choose the best"; this section reconciled
+2026-12-16 — the earlier rolling-7-day wording here was stale and never
+matched the implemented instrumentation) is: a **14-day measurement
+window that starts only when discovery surfaces are live** (offer ACTIVE
++ readiness gates; started via the founder-gated MCP
+`start_demand_window` tool, which refuses while discovery is not live),
+success = **at least 3 qualified requests from at least 2 distinct
+approved demand sources, at least 1 with explicit pay/trial intent**,
+counted only inside the window (`src/autonomy/demand-status.js`,
+`/demand/status`). Do not lower the counts, reduce source diversity,
+widen the eligible-request definition, or change the window without
+explicit founder approval. No revenue may be claimed from a lead,
+prepared offer, or unconfirmed payment.
 
 ## 5. AgentJob 60-second gate
 
@@ -68,8 +81,15 @@ channel is Muse chat**.
 
 Limits that bind the CEO/developer and every automated surface:
 
-1. **Budget $0.** No spending, paid services, or live-payment experiments.
-   Payment proof stays MOCK only until the founder decides otherwise.
+1. **Budget $0.** No spending, paid services, or paid experiments.
+   **Superseded in part 2026-12-16 (founder CEO mandate):** real
+   x402/USDC revenue is authorized — the official offer may accept real
+   payments (trial 0.01 USDC/200 rows once per customer, agent
+   1 USDC/1,000 rows, standard 15 USDC/5,000 rows; free preview QA
+   ≤100 rows, cleaned output truncated to 10 rows) with delivery in the
+   immediate API/A2A response. The $0 spend limit, no-false-claims rule,
+   and evidence-only revenue reporting are unchanged. Email stays MOCK
+   and must never be promised as delivery.
 2. **No external contact or negotiation** (customers, partners, marketplaces,
    publishing, applications) without explicit founder approval.
 3. **No revenue claims without evidence** (verified on-chain settlement).
@@ -83,3 +103,18 @@ Limits that bind the CEO/developer and every automated surface:
    (`FOUNDER_OAUTH_SUB`, optional `FOUNDER_IDENTITY` override), fail-closed.
    Kill switches / approvals run through founder-gated MCP tools, Muse
    chat, or manual Cloudflare/GitHub steps (see STATUS.md) — never Telegram.
+
+
+## 9. CEO launch mandate (2026-12-16)
+
+Founder mandate, 2026-12-16: Muse as CEO works autonomously to real
+revenue — choose the best/strongest/most-demanded offer, market it, get
+clients — within: **budget $0 spend, no false claims, revenue only with
+on-chain evidence**. This supersedes the MOCK-only payment-proof limit
+in §8.1 (see above) and authorizes: live tiered x402 pricing, direct
+API/A2A delivery, Clean v1 retirement (`CLEAN_V1_RETIRED="true"`),
+discovery surfaces (OpenAPI `x-payment-info`, `/.well-known/x402`,
+agent card, llms.txt, sitemap), and starting the §4 demand window once
+discovery is live. It does **not** authorize spending, external
+negotiation beyond publishing the offer/discovery surfaces, weakening
+§1–§6 behaviors, or claiming sales that have not settled on-chain.

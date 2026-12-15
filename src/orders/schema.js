@@ -41,7 +41,7 @@ const M4_LEDGER_COLUMNS = [
   ['file_name', 'TEXT'], ['file_ext', 'TEXT'], ['rows_in', 'INTEGER'], ['rows_out', 'INTEGER'],
   ['delivery_channel', 'TEXT'], ['delivery_status', 'TEXT'], ['product_id', 'TEXT'],
   ['settlement_mode', "TEXT NOT NULL DEFAULT 'MOCK' CHECK (settlement_mode IN ('REAL','TESTNET','SIMULATION','MOCK'))"],
-  ['chain_id', 'TEXT'], ['files_purged_at', 'TEXT'],
+  ['chain_id', 'TEXT'], ['files_purged_at', 'TEXT'], ['payer_wallet', 'TEXT'],
 ];
 
 export async function ensureOrderSchema(db) {
@@ -186,6 +186,16 @@ export async function ensureOrderSchema(db) {
   if (typeof db.batch === 'function' || (typeof db.exec === 'function' && canInspectIndex)) {
     await ensureOrderLedgerTxHashIndex(db);
   }
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_order_quotes_email ON order_quotes(client_email, status)');
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_order_quotes_product ON order_quotes(product_id, status)');
+  // CEO launch (migration 0011): atomic trial claims + payer wallet.
+  // NOTE: D1 exec() splits on newlines; multi-line DDL must go through
+  // prepare().run() (a bare prepare() without run() is a no-op in D1).
+  const runStmt = async (sql) => { const st = db.prepare(sql); return st.run ? st.run() : st.bind().run(); };
+  await runStmt(`CREATE TABLE IF NOT EXISTS trial_claims (
+    claim_key TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('email','wallet')),
+    identity TEXT NOT NULL, claim_ref TEXT NOT NULL, order_id TEXT,
+    status TEXT NOT NULL DEFAULT 'CLAIMED',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)`);
+  await runStmt('CREATE INDEX IF NOT EXISTS idx_trial_claims_ref ON trial_claims(claim_ref)');
+  await runStmt('CREATE INDEX IF NOT EXISTS idx_order_quotes_email ON order_quotes(client_email, status)');
+  await runStmt('CREATE INDEX IF NOT EXISTS idx_order_quotes_product ON order_quotes(product_id, status)');
 }

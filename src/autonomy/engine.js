@@ -4,6 +4,7 @@
 
 import { registerCapability, listCapabilities, checkBudget, ensureAutonomySchema } from './registry.js';
 import { sanitizeExternalInput, validateMarketplaceLead, authorizeAction } from './policy.js';
+import { classifyIntent, ensureDemandWindowSchema } from './demand-status.js';
 
 const TIMEOUT_MS = 8000;
 const DEMAND_MAX_AGE_DAYS = 30;
@@ -475,6 +476,7 @@ export async function recordPayanAgentOutcome(db, sourceId, response, now=Date.n
 
 export async function scanAgentDemand(db,{fetcher=fetchJson,sources=DEFAULT_DEMAND_SOURCES,now=Date.now()}={}) {
   await ensureAutonomySchema(db);
+  await ensureDemandWindowSchema(db); // intent column safety net (migration 0010)
   // Reserve budget for the one additional GET that may be used by the PayanAgent fallback.
   const externalRequests=sources.reduce((total,source)=>total+(source.protocol==='MCP'?3:(source.source==='payanagent_open_requests'?3:1)),0);
   const budget=await checkBudget(db,{external_requests:externalRequests});
@@ -595,15 +597,18 @@ export async function scanAgentDemand(db,{fetcher=fetchJson,sources=DEFAULT_DEMA
             await db.prepare("UPDATE demand_signals SET source_url=?,created_at=? WHERE id=? AND status='NEW' AND source_url IS NULL")
               .bind(sourceUrl,storedCreatedAt,exists.id).run();
           }
+          try{await db.prepare("UPDATE demand_signals SET intent=? WHERE id=? AND (intent IS NULL OR intent='UNKNOWN') AND ?!='UNKNOWN'")
+            .bind(classifyIntent([lead.title,lead.description].filter(Boolean).join(' — ')),exists.id,classifyIntent([lead.title,lead.description].filter(Boolean).join(' — '))).run();}catch{}
           continue;
         }
         const summary=String([lead.title,lead.description].filter(Boolean).join(' — ')).slice(0,3000);
+        const intent=classifyIntent(summary);
         const score=Number((valid.score*0.7 + 0.3).toFixed(4));
         // Preserve the provider's original creation time for the phase-4 age gate.
         // If age cannot be proven, keep source_url NULL so the signal cannot be counted.
         try {
-          await db.prepare('INSERT INTO demand_signals(source,signal_key,request_summary,score,status,source_url,created_at) VALUES(?,?,?,?,?,?,?)')
-            .bind(s.source,key,summary,score,'NEW',sourceUrl,storedCreatedAt).run();
+          await db.prepare('INSERT INTO demand_signals(source,signal_key,request_summary,score,status,source_url,created_at,intent) VALUES(?,?,?,?,?,?,?,?)')
+            .bind(s.source,key,summary,score,'NEW',sourceUrl,storedCreatedAt,intent).run();
         } catch (error) {
           if (!/UNIQUE constraint failed: demand_signals\.signal_key/i.test(String(error?.message||error))) throw error;
           const racedDuplicate=await db.prepare('SELECT id,source_url FROM demand_signals WHERE signal_key=?').bind(key).first();

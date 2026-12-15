@@ -85,7 +85,7 @@ export async function upsertProduct(db, p) {
   const description=String(p.description||'').trim();
   if(!productId||!name||!description) throw new Error('INVALID_PRODUCT');
   const status=['DRAFT','ACTIVE','PAUSED','ARCHIVED'].includes(String(p.status||'DRAFT'))?String(p.status||'DRAFT'):'DRAFT';
-  const pricingMode=String(p.pricing_mode||'FOUNDER_QUOTE');
+  const pricingMode=String(p.pricing_mode||(productId==='atlas_ai_data_qa_v1'?'FIXED_TIERS':'FOUNDER_QUOTE'));
   const price=p.price_usdc==null?null:Number(p.price_usdc);
   if(price!==null && (!Number.isFinite(price)||price<=0)) throw new Error('INVALID_PRODUCT_PRICE');
   await db.prepare(`INSERT INTO products(product_id,name,description,unit,price_usdc,pricing_mode,status,version)
