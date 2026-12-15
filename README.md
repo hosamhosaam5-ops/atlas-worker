@@ -6,16 +6,22 @@ in USDC on Base via x402, aimed at AI agents first and human customers next.
 
 **Current honest state lives in [STATUS.md](STATUS.md)** — read that before
 believing any other document, including this one. Short version: zero sales
-so far, main product paused, Clean v1 live without discovery, payment proof
-mock-only, company budget $0 (everything must stay free).
+so far, one official offer (preview/trial/standard tiers in
+`src/core/offer.js`) still **paused**, Clean v1 still separately deployed
+with a deprecated engine, payment proof mock-only, company budget $0
+(everything must stay free), deploy manual and founder-triggered.
 
 ## Layout
 
 - `src/index.ts` — Worker entry: routes, x402 paid resource, Telegram webhook
+- `src/core/offer.js` — the ONE official offer: product, tiers, engine
+- `src/human/` — human landing/offer, support/refund pages, checkout
+- `src/autonomy/demand-status.js` — 14-day demand-window instrumentation
 - `src/ceo/` — CEO pipeline (Telegram founder channel, AI router, tools)
 - `src/orders/` — order intake, payment verification, delivery, storage
-- `src/clean-v1/` — the deployed Clean v1 cleaning worker
-- `src/data-cleaning/` — deterministic data-cleaning engine
+- `src/clean-v1/` — separately deployed Clean v1 worker (engine deprecated
+  for the official offer; kept until the founder retires that worker)
+- `src/data-cleaning/` — the official deterministic cleaning engine
 - `src/autonomy/` — demand scan, offers, agent commerce surfaces
 - `src/mcp/` — MCP server and Cloudflare Access authorization
 - `src/core/` — shared money constants, CSV safety, founder gate, outbox, alerts
@@ -29,6 +35,7 @@ mock-only, company budget $0 (everything must stay free).
 ```bash
 npm ci
 npm test
+npm run typecheck
 ```
 
 Node >= 22. Tests use local fixtures and mock providers only: no real

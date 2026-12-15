@@ -28,9 +28,10 @@ async function run(db, sql, binds = []) {
   return Number(res?.meta?.changes || 0);
 }
 
-export async function runRetention(db, { now = null } = {}) {
+export async function runRetention(db, { now = null, env = {} } = {}) {
   const summary = {
     files_deleted: 0,
+    r2_objects_deleted: 0,
     outbox_scrubbed: 0,
     event_payloads_scrubbed: 0,
     customer_events_scrubbed: 0,
@@ -50,6 +51,31 @@ export async function runRetention(db, { now = null } = {}) {
   const dueOrdersSql = `SELECT order_id FROM order_ledger
     WHERE status IN (${TERMINAL_SQL})
       AND COALESCE(updated_at, created_at) < datetime('now', '-7 days')`;
+
+  // Wave 3: when files live in R2, the objects must be deleted too — a D1
+  // metadata delete alone would leave customer bytes in the bucket. If R2
+  // rows exist but the binding is missing, this step fails loudly (counted
+  // in skipped) instead of reporting a deletion that did not happen.
+  summary.r2_objects_deleted = await step('order_files_r2', async () => {
+    let rows;
+    try {
+      const q = await db.prepare(
+        `SELECT r2_key, order_id, file_kind FROM order_files
+         WHERE storage_backend = 'R2' AND order_id IN (${dueOrdersSql})`).bind().all();
+      rows = q?.results || [];
+    } catch (e) {
+      if (/no such column|has no column named/i.test(String(e?.message || e))) return 0; // pre-0010: D1-only
+      throw e;
+    }
+    if (!rows.length) return 0;
+    if (!env?.FILES_R2) throw new Error('STORAGE_R2_BINDING_MISSING');
+    let deleted = 0;
+    for (const row of rows) {
+      await env.FILES_R2.delete(row.r2_key || ('orders/' + row.order_id + '/' + row.file_kind));
+      deleted++;
+    }
+    return deleted;
+  });
 
   summary.files_deleted = await step('order_files', () =>
     run(db, `DELETE FROM order_files WHERE order_id IN (${dueOrdersSql})`));

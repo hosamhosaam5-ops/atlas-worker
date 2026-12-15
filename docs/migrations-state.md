@@ -164,3 +164,29 @@ No Time Travel restore was performed.
   controls used for 0006. Wave 2 itself ran nothing against production D1.
 - **Local proof:** `test/wave2-hardening.test.mjs` applies the full chain
   0000→0007+0009 on a fresh SQLite database and asserts the columns/tables.
+
+## 0010 — Wave 3 offer/storage/demand
+
+**Status: IN REPO, NOT APPLIED TO PRODUCTION**
+
+- **Migration file:** `migrations/0010_wave3_offer_storage_demand.sql`
+- **Adds:** `order_files.sha256/byte_size/storage_backend/r2_key`
+  (SHA-256 on every stored file; R2-or-D1 backend metadata),
+  `demand_signals.intent` (explicit pay/trial intent), and the
+  `demand_measurement_window` singleton table (window start state;
+  `started_at` stays NULL until discovery is live and the founder
+  starts the 14-day window).
+- **Before applying to production:** apply 0009 first (or confirm its
+  columns), then run a read-only preflight
+  (`PRAGMA table_info(order_files); PRAGMA table_info(demand_signals);`),
+  skip `ALTER TABLE` statements whose column already exists (runtime
+  DDL in `ensureOrderSchema`/`ensureDemandWindowSchema` may have added
+  them), capture a Time Travel bookmark in the same run, and verify
+  `/health` afterwards — the same controls used for 0006. Wave 3 ran
+  nothing against production D1.
+- **Local proof:** `test/wave3-offer-human-storage-demand.test.mjs`
+  applies 0010 on a fresh SQLite database and asserts the columns/table.
+- **R2 is separate from this migration:** the bucket and the
+  `FILES_R2` binding are founder setup steps documented in STATUS.md
+  and the commented block in `wrangler.toml`. Without the binding the
+  Worker keeps D1 file storage; the hash columns work either way.

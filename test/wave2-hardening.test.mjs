@@ -44,8 +44,8 @@ const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'u
 // ---- 1. Founder gating -------------------------------------------------
 
 test('every MCP write/execute tool is founder-gated; reads are not', () => {
-  assert.equal(MCP_TOOLS.length, 38);
-  assert.equal(Object.keys(REQUIRED_SCOPE_BY_TOOL).length, 38);
+  assert.equal(MCP_TOOLS.length, 37); // Wave 3 removed run_commercial_integration from prod MCP
+  assert.equal(Object.keys(REQUIRED_SCOPE_BY_TOOL).length, 37);
   for (const [name, scope] of Object.entries(REQUIRED_SCOPE_BY_TOOL)) {
     if (scope === 'mcp:read') assert.ok(!FOUNDER_GATED_TOOLS.has(name), name + ' read must not be founder-gated');
     else assert.ok(FOUNDER_GATED_TOOLS.has(name), name + ' ' + scope + ' must be founder-gated');
@@ -54,7 +54,7 @@ test('every MCP write/execute tool is founder-gated; reads are not', () => {
     'request_financial_approval', 'decide_financial_approval', 'create_agent_webhook',
     'create_commerce_session', 'advance_commerce_session', 'discover_capabilities',
     'scan_agent_demand', 'acquisition_cycle', 'discover_agent_marketplaces',
-    'prepare_offer', 'negotiate_offer', 'run_growth_cycle', 'run_commercial_integration',
+    'prepare_offer', 'negotiate_offer', 'run_growth_cycle',
     'replay_pending_events', 'execute_ceo', 'browser_control']) {
     assert.ok(FOUNDER_GATED_TOOLS.has(name), name);
   }
@@ -284,5 +284,5 @@ test('runtime ensureOrderSchema aligns quote/ledger columns on a legacy DB', asy
 test('discovery surfaces stay truthful while paused; retention wired to daily cron', () => {
   assert.match(indexSource, /\/\.well-known\/security\.txt/);
   assert.match(indexSource, /\/sitemap\.xml/);
-  assert.match(indexSource, /\['retention', '0 21 \* \* \*', \(\) => runRetention\(env\.DB\)\]/);
+  assert.match(indexSource, /\['retention', '0 21 \* \* \*', \(\) => runRetention\(env\.DB, \{ env: env as any \}\)\]/); // Wave 3: env for R2 deletion
 });

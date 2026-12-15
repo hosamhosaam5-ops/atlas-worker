@@ -1,5 +1,6 @@
 // P3: agent commerce trust and verified reputation. Read-heavy, additive, zero outbound spend.
 import { ATLAS_PAY_TO_WALLET as WALLET, BASE_USDC_CONTRACT as USDC, BASE_NETWORK as NETWORK } from '../core/money.js';
+import { OFFER_PRODUCT_ID, STANDARD_TIER, publicOfferSummary } from '../core/offer.js';
 
 async function ensureP3Schema(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS commerce_sessions (
@@ -18,13 +19,14 @@ async function ensureP3Schema(db) {
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_commerce_sessions_agent ON commerce_sessions(agent_id,updated_at)').run();
 }
 
-export function commerceManifest(origin, { product_id = 'atlas_ai_data_qa_v1', price_usdc = 15, wallet = WALLET } = {}) {
+export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_usdc = STANDARD_TIER.price_usdc, wallet = WALLET } = {}) {
   return {
     schema_version: 'atlas.commerce.v1',
     provider: 'ATLAS',
     audience: 'AI agents and agent systems',
     product_id,
-    pricing: { mode: 'FOUNDER_QUOTE', indicative_usdc: Number(price_usdc) },
+    pricing: { mode: 'FOUNDER_QUOTE', indicative_usdc: Number(price_usdc), tiers: publicOfferSummary({ active: true, origin }).tiers },
+    offer: publicOfferSummary({ active: true, origin }),
     lifecycle: ['DISCOVER', 'QUOTE', 'PAY', 'VERIFY', 'EXECUTE', 'DELIVER', 'REPUTATION', 'REPEAT'],
     protocols: {
       mcp: origin + '/mcp',
@@ -78,7 +80,7 @@ export async function trustSnapshot(db) {
   };
 }
 
-export async function createCommerceSession(db, { agent_id, product_id = 'atlas_ai_data_qa_v1' } = {}) {
+export async function createCommerceSession(db, { agent_id, product_id = OFFER_PRODUCT_ID } = {}) {
   await ensureP3Schema(db);
   if (!product_id) throw new Error('PRODUCT_REQUIRED');
   const id = 'cs_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);

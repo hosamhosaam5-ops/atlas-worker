@@ -16,8 +16,11 @@ import { recordReputation } from '../autonomy/registry.js';
 import { neutralizeCsvFormula } from '../core/csv-safety.js';
 import { emitAgentEvent } from '../autonomy/p1.js';
 import { claimQuote } from '../commercial/control.js';
+import { applyOperation } from '../data-cleaning/engine.js';
+import { STANDARD_TIER } from '../core/offer.js';
 
-const MAX_DATA_ROWS = 5000;
+// Row cap comes from the one official offer (src/core/offer.js).
+const MAX_DATA_ROWS = STANDARD_TIER.max_rows;
 // D1 stores file bytes as Base64 text. Keep the encoded value safely below D1's 2,000,000-byte row/value limit.
 const MAX_FILE_BYTES = 1_300_000;
 
@@ -90,7 +93,13 @@ export function applyTestPrepay(meta) {
   return { ...meta, expected_amount: testPrice, price_source: 'TEST_OVERRIDE', payment_status: 'PAID', amount_paid: testPrice, payment_detail: 'test-mode prepay' };
 }
 
-// ---------- Clean and QA (verbatim port) ----------
+// ---------- Clean and QA ----------
+// Wave 3: the official offer has ONE cleaning engine —
+// src/data-cleaning/engine.js (see src/core/offer.js). This wrapper keeps
+// the historical return shape and QA-report format, but the actual
+// trim / empty-to-null / dedupe work is delegated to that engine instead
+// of the old inline implementation. The deprecated clean-v1 engine is not
+// used here.
 export function cleanAndQA(meta, gateResult, rows) {
   // Payment decision comes from the gate that actually ran, rows come from extraction.
   meta = { ...meta, ...gateResult };
@@ -98,29 +107,35 @@ export function cleanAndQA(meta, gateResult, rows) {
   if (rowsIn === 0) {
     return { qa_passed: false, qa_report: 'FAIL: no data rows parsed from file', rows_in: 0, rows_out: 0, clean_rows: [], ...meta };
   }
-  // normalize
-  rows = rows.map(r => {
+  // Normalize header names (trim) before handing rows to the engine; the
+  // engine then owns field-level cleaning for every tier.
+  const headerNormalized = rows.map(r => {
+    const out = {};
+    for (const k of Object.keys(r)) out[k.trim()] = r[k];
+    return out;
+  });
+  const fields = [...new Set(headerNormalized.flatMap(r => Object.keys(r)))].filter(f => f.length > 0);
+  let cleaned = headerNormalized;
+  if (fields.length) {
+    cleaned = applyOperation(cleaned, { type: 'trim_fields', fields }).rows;
+    cleaned = applyOperation(cleaned, { type: 'empty_to_null', fields }).rows;
+  }
+  // Non-string empties (XLSX) still normalize to null, as before.
+  cleaned = cleaned.map(r => {
     const out = {};
     for (const k of Object.keys(r)) {
-      let v = r[k];
-      if (typeof v === 'string') v = v.trim();
-      if (v === '' || v === null || v === undefined) v = null;
-      out[k.trim()] = v;
+      const v = r[k];
+      out[k] = (v === '' || v === undefined) ? null : v;
     }
     return out;
   });
   // drop fully-empty rows
-  const beforeDrop = rows.length;
-  rows = rows.filter(r => Object.values(r).some(v => v !== null));
-  const droppedEmpty = beforeDrop - rows.length;
-  // dedupe
-  const seen = new Set();
-  let dupes = 0;
-  const deduped = [];
-  for (const r of rows) {
-    const key = JSON.stringify(r);
-    if (seen.has(key)) { dupes++; } else { seen.add(key); deduped.push(r); }
-  }
+  const beforeDrop = cleaned.length;
+  cleaned = cleaned.filter(r => Object.values(r).some(v => v !== null));
+  const droppedEmpty = beforeDrop - cleaned.length;
+  // dedupe via the official engine
+  const deduped = applyOperation(cleaned, { type: 'dedupe_exact' }).rows;
+  const dupes = cleaned.length - deduped.length;
   const rowsOut = deduped.length;
   // per-column empty stats
   const cols = {};

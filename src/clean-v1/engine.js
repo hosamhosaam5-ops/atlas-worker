@@ -1,3 +1,10 @@
+// DEPRECATED for the official offer (Wave 3): the one official ATLAS offer
+// (src/core/offer.js) runs on src/data-cleaning/engine.js for every tier.
+// This engine is capped at 200 rows / 100KB and remains ONLY because the
+// separately deployed Clean v1 worker (src/clean-v1/worker.js,
+// wrangler.clean-v1.toml) and its pinned tests still use it. Do not route
+// new offer work through this module; do not delete it while that worker
+// is deployed.
 export const MAX_FILE_BYTES = 100 * 1024;
 export const MAX_ROWS = 200;
 export const PREVIEW_ROWS = 10;

@@ -67,3 +67,18 @@ invocation_logs = true
 
 [observability.issues]
 enabled = true
+
+# Wave 3 R2 customer-file storage — NOT enabled yet. Founder setup steps
+# (free tier; do these in order, see STATUS.md):
+#   1. Create the bucket:  npx wrangler r2 bucket create atlas-order-files
+#   2. Uncomment the [[r2_buckets]] block below (binding name must stay
+#      FILES_R2 — src/orders/storage.js reads env.FILES_R2).
+#   3. Optionally set FILE_STORAGE = "R2" in [vars] so the paid-offer
+#      readiness gate requires the binding.
+#   4. Deploy manually (founder-triggered) and verify /health.
+# Until then the Worker falls back to D1 file storage exactly as before.
+# Do NOT uncomment before the bucket exists: deploy would fail.
+#
+# [[r2_buckets]]
+# binding = "FILES_R2"
+# bucket_name = "atlas-order-files"

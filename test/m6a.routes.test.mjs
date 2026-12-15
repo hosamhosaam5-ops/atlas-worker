@@ -180,7 +180,7 @@ test('route.404: unknown path -> 404 JSON', async () => {
   assert.equal(r.status, 404);
 });
 
-test('provider-gap: provider modules expose expected MOCK/LIVE branches; file storage is D1-only', async () => {
+test('provider-gap: provider modules expose expected MOCK/LIVE branches; file storage is R2-or-D1 with hash', async () => {
   const fs = await import('node:fs');
   const checks = [
     ['src/core/outbox.js', /kind === 'MOCK'/, /kind === 'LIVE'/],
@@ -198,6 +198,8 @@ test('provider-gap: provider modules expose expected MOCK/LIVE branches; file st
     assert.ok(p2 && p2.test(c), f + ' missing LIVE branch');
   }
   const storage = fs.readFileSync(path.join(ROOT, 'src/orders/storage.js'), 'utf8');
-  assert.ok(/kind: 'D1'/.test(storage), 'storage adapter must identify as D1');
-  assert.ok(!/kind === 'R2'|env\.R2|FILE_STORAGE/.test(storage), 'storage adapter must not retain R2 or backend selector');
+  // Wave 3: R2 when env.FILES_R2 is bound, D1 fallback otherwise, SHA-256 always.
+  assert.ok(/env\?\.FILES_R2/.test(storage), 'storage adapter must read the FILES_R2 binding');
+  assert.ok(/'R2' : 'D1'/.test(storage), 'storage adapter must fall back to D1 without the binding');
+  assert.ok(/sha256Hex/.test(storage), 'storage adapter must hash stored files');
 });

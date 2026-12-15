@@ -14,8 +14,9 @@ import { handleSiweBridge } from './bridges/siwe.js';
 import { handleBountyBookAuth } from './bridges/bountybook.js';
 // @ts-ignore
 import { ensureCommercialSchema, listProducts, upsertProduct, createQuote, requestFinancialApproval, decideFinancialApproval, listFinancialApprovals } from './commercial/control.js';
-// @ts-ignore
-import { runCommercialIntegration } from './commercial/testHarness.js';
+// Wave 3: src/commercial/testHarness.js is intentionally NOT imported here.
+// It is a test-only harness and must not be reachable from production
+// routes or MCP tools; tests import it directly.
 // @ts-ignore
 import { processOrder, extractCSV, extractXLSX, markSettlementReview } from './orders/intake.js';
 import { recoverStaleX402Payments } from './orders/x402-recovery.js';
@@ -73,6 +74,12 @@ import { validateStateRow, validateMemoryRow } from './mcp/write-guards.js';
 import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited, readJsonLimited, requestWithBody, rateLimit } from './core/http-limits.js';
 // @ts-ignore
 import { runRetention } from './crons/retention.js';
+// @ts-ignore
+import { OFFER_PRODUCT_ID, STANDARD_TIER, publicOfferSummary, trialAlreadyUsed } from './core/offer.js';
+// @ts-ignore
+import { renderLandingPage, renderSupportPage, handleHumanCheckout, htmlResponse } from './human/pages.js';
+// @ts-ignore
+import { getDemandStatus } from './autonomy/demand-status.js';
 
 interface Env {
   DB: D1Database;
@@ -118,6 +125,8 @@ interface Env {
   ATLAS_WALLET_ADDRESS?: string;
   ATLAS_GIT_SHA?: string;
   X402_FACILITATOR_URL?: string;
+  FILES_R2?: R2Bucket;
+  DEMAND_WINDOW_STARTED_AT?: string;
 }
 
 const json = (data: unknown, status = 200) =>
@@ -146,8 +155,8 @@ async function atlasOfferIsActive(db: D1Database, env: any, requestUrl: string):
   // A mock readiness bypass is possible only for an explicitly flagged loopback request.
   if (!isLocalX402TestMode(env, requestUrl) && getPaidOfferReadinessError(env)) return false;
   try {
-    const p = await db.prepare("SELECT status,price_usdc FROM products WHERE product_id=?").bind("atlas_ai_data_qa_v1").first() as any;
-    return !!p && String(p.status) === "ACTIVE" && Number(p.price_usdc) === 15;
+    const p = await db.prepare("SELECT status,price_usdc FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first() as any;
+    return !!p && String(p.status) === "ACTIVE" && Number(p.price_usdc) === STANDARD_TIER.price_usdc;
   } catch { return false; }
 }
 function pausedAgentCard(origin: string) {
@@ -155,6 +164,7 @@ function pausedAgentCard(origin: string) {
   card.description = "ATLAS is operational, but its paid data-QA offer is paused. No paid order should be submitted.";
   card.skills = [];
   card.capabilities = { streaming: false, pushNotifications: false, extensions: [] };
+  card.offer = publicOfferSummary({ active: false, origin });
   return card;
 }
 
@@ -228,7 +238,7 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="commerce_manifest"){
     const manifestOrigin=new URL(request.url).origin;
     if(!await atlasOfferIsActive(env.DB,env,request.url)){
-     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:"atlas_ai_data_qa_v1",offer_status:"PAUSED",pricing:null,protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
+     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin:manifestOrigin}),protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
     }else out=commerceManifest(manifestOrigin,{
      ...normalizeActiveCommerceManifestRequest(args),
      wallet:env.ATLAS_WALLET_ADDRESS
@@ -237,9 +247,8 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="commerce_snapshot"){out=await commerceSnapshot(env.DB);}
    else if(name==="create_commerce_session"){out=await createCommerceSession(env.DB,args);}
    else if(name==="advance_commerce_session"){out=await advanceCommerceSession(env.DB,args);}
-   else if(name==="run_commercial_integration"){out=await runCommercialIntegration(env.DB,env,{product_id:args.product_id || "atlas_ai_data_qa_v1"});}
    else if(name==="replay_pending_events"){out=await replayPendingTelegramEvent(env,Number(args.event_id));}
-   else if(name==="execute_ceo"){const secret=env.CHATGPT_BRIDGE_SECRET;if(!secret)throw new Error("CHATGPT_BRIDGE_NOT_CONFIGURED");const r2=new Request(new URL("/bridge/chatgpt",request.url),{method:"POST",headers:{"content-type":"application/json","x-atlas-bridge-key":secret},body:JSON.stringify({operation:"execute_ceo",founder_message:args.founder_message,message_id:Number(args.message_id)})});const rr=await handleChatGptBridge(r2,env);const body=await rr.json();if(!rr.ok)throw new Error(String(body?.status||"EXECUTE_CEO_FAILED"));out=body;}
+   else if(name==="execute_ceo"){const secret=env.CHATGPT_BRIDGE_SECRET;if(!secret)throw new Error("CHATGPT_BRIDGE_NOT_CONFIGURED");const r2=new Request(new URL("/bridge/chatgpt",request.url),{method:"POST",headers:{"content-type":"application/json","x-atlas-bridge-key":secret},body:JSON.stringify({operation:"execute_ceo",founder_message:args.founder_message,message_id:Number(args.message_id)})});const rr=await handleChatGptBridge(r2,env);const body:any=await rr.json();if(!rr.ok)throw new Error(String(body?.status||"EXECUTE_CEO_FAILED"));out=body;}
    else if(name==="browser_control"){assertFounderIdentity(ctx,env);out=await handleBrowserControl(env,args);}
    else return result({error:{code:-32602,message:"Unknown tool"}});
   }catch(err:any){return result({result:{isError:true,content:[{type:"text",text:String(err?.message||err).slice(0,2000)}]}});}
@@ -295,23 +304,64 @@ export default {
     // Initialize additive autonomy tables on first request; migration remains the canonical schema artifact.
     try { await ensureAutonomySchema(env.DB); } catch (e) { console.error('AUTONOMY_SCHEMA_INIT_FAILED', String(e)); }
     const origin = new URL(request.url).origin;
+    // Wave 3 human path: landing/offer + support pages (Arabic + English)
+    // and the human checkout endpoint. All stay truthful while PAUSED.
+    if ((pathname === "/" || pathname === "/offer") && request.method === "GET") {
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      return htmlResponse(renderLandingPage({ active, origin }));
+    }
+    if (pathname === "/support" && request.method === "GET") {
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      return htmlResponse(renderSupportPage({ active }));
+    }
+    if (pathname === "/checkout" && (request.method === "GET" || request.method === "POST")) {
+      if (request.method === "POST") {
+        const limited = rateLimit(request, { bucket: "checkout", limit: 30, windowMs: 60_000 });
+        if (limited) return limited;
+        const tooBig = contentLengthPreReject(request, BODY_LIMITS.smallJson);
+        if (tooBig) return tooBig;
+      }
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      const params = new URL(request.url).searchParams;
+      const tierId = params.get("tier");
+      const rowsParam = params.get("rows");
+      // Anti-arbitrage gate (one trial per customer) is checked here so a
+      // repeat trial buyer is told before any payment step exists.
+      const emailParam = params.get("email");
+      const trialEligible = emailParam ? !(await trialAlreadyUsed(env.DB, emailParam)) : null;
+      return handleHumanCheckout({
+        active,
+        readinessError: getPaidOfferReadinessError(env as any),
+        origin,
+        tierId,
+        emailProvider: env.EMAIL_PROVIDER || "MOCK",
+        rows: rowsParam === null ? null : Number(rowsParam),
+        trialEligible,
+      });
+    }
+    // Wave 3 demand instrumentation: counts only, no PII, honest zeros
+    // while the 14-day window has not started (offer paused).
+    if (pathname === "/demand/status" && request.method === "GET") {
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      return json(await getDemandStatus(env.DB, { env: env as any, offerActive: active }));
+    }
     if (pathname === "/.well-known/agent-card.json") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return new Response(JSON.stringify(active ? agentCard(origin) : pausedAgentCard(origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
     }
     if (pathname === "/catalog.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], message:"No paid offers are currently available." },200);
+      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], offer:publicOfferSummary({active:false,origin}), message:"No paid offers are currently available. Do not submit payment." },200);
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"catalog.json");
       return new Response(a?.content||"{}",{headers:{"content-type":"application/json","cache-control":"no-store"}});
     }
     // Agent-native x402 discovery: Agent402 crawls the origin-level manifest
     // before probing paid routes. Keep this public and free; it contains no secrets.
     if (pathname === "/.well-known/x402" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ version:1, resources:[], offer_status:"PAUSED", instructions:"No paid ATLAS resource is currently available. Do not submit payment." },200);
+      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ version:1, resources:[], offer_status:"PAUSED", offer:publicOfferSummary({active:false,origin}), instructions:"No paid ATLAS resource is currently available. Do not submit payment." },200);
       return json({
         version: 1,
-        resources: [origin + "/x402/atlas_ai_data_qa_v1"],
-        instructions: "ATLAS AI Agent Data QA & Transformation. Pay 15 USDC on Base via x402 v2, then submit client_email and one CSV/XLSX file to the resource endpoint."
+        resources: [origin + "/x402/" + OFFER_PRODUCT_ID],
+        instructions: "ATLAS Data Cleaning & QA. Pay " + STANDARD_TIER.price_usdc + " USDC on Base via x402 v2, then submit client_email and one CSV/XLSX file to the resource endpoint."
       });
     }
     if (pathname === "/openapi.json" && request.method === "GET") {
@@ -340,7 +390,7 @@ export default {
       });
     }
     if (pathname === "/llms.txt" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offer PAUSED. No paid data-QA service is currently available. Do not submit payment.\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+      if (!await atlasOfferIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offer PAUSED. No paid data-cleaning service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — preview free up to 10 rows, trial 0.01 USDC up to 200 rows (one per customer), standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"llms.txt");
       return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
@@ -348,7 +398,7 @@ export default {
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const urls = ["/.well-known/agent-card.json", "/catalog.json", "/llms.txt", "/commerce.json", "/trust.json", ...(active ? ["/openapi.json", "/.well-known/x402"] : [])];
+      const urls = ["/", "/offer", "/support", "/demand/status", "/.well-known/agent-card.json", "/catalog.json", "/llms.txt", "/commerce.json", "/trust.json", ...(active ? ["/openapi.json", "/.well-known/x402"] : [])];
       const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }
@@ -371,7 +421,7 @@ export default {
       return handleA2A(request,env);
     }
     if (pathname === "/commerce.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",offer_status:"PAUSED",pricing:null,protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
+      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
       return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS}));
     }
     if (pathname === "/trust.json" && request.method === "GET") return json(await trustSnapshot(env.DB));
@@ -387,8 +437,8 @@ export default {
         // Test-only local route bootstrapping: production D1 schema remains managed by deployment migrations.
         await ensureOrderSchema(env.DB);
         await ensureCommercialSchema(env.DB);
-        const testProduct = await env.DB.prepare("SELECT product_id FROM products WHERE product_id=?").bind("atlas_ai_data_qa_v1").first();
-        if (!testProduct) await upsertProduct(env.DB,{product_id:"atlas_ai_data_qa_v1",name:"ATLAS AI Agent Data QA",description:"Synthetic route-test product",unit:"order",price_usdc:15,pricing_mode:"FIXED",status:"ACTIVE"});
+        const testProduct = await env.DB.prepare("SELECT product_id FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first();
+        if (!testProduct) await upsertProduct(env.DB,{product_id:OFFER_PRODUCT_ID,name:"ATLAS AI Agent Data QA",description:"Synthetic route-test product",unit:"order",price_usdc:STANDARD_TIER.price_usdc,pricing_mode:"FIXED",status:"ACTIVE"});
       }
       // API/A2A delivery is only allowed for a task already claimed by /a2a and
       // whose payment proof matches the task-scoped capability hash in D1. A caller
@@ -408,24 +458,24 @@ export default {
       if (!localX402TestMode) {
         const readinessError = getPaidOfferReadinessError(env as any);
         if (readinessError) {
-          logX402Route503(request, "X402_OFFER_NOT_READY", { product_id: "atlas_ai_data_qa_v1", dependency: "paid_offer_readiness" });
+          logX402Route503(request, "X402_OFFER_NOT_READY", { product_id: OFFER_PRODUCT_ID, dependency: "paid_offer_readiness" });
           return json({ ok: false, error: "X402_OFFER_NOT_READY", detail: readinessError }, 503);
         }
       }
       const wallet = String(env.ATLAS_WALLET_ADDRESS || "").trim();
       if (!wallet) {
         logX402Route503(request, "X402_WALLET_NOT_CONFIGURED", {
-          product_id: "atlas_ai_data_qa_v1",
+          product_id: OFFER_PRODUCT_ID,
           wallet_configured: false,
         });
         return json({ ok: false, error: "X402_WALLET_NOT_CONFIGURED" }, 503);
       }
-      const product = await env.DB.prepare("SELECT product_id,status,price_usdc FROM products WHERE product_id=?").bind("atlas_ai_data_qa_v1").first() as any;
-      if (!product || String(product.status) !== "ACTIVE" || Number(product.price_usdc) !== 15) {
+      const product = await env.DB.prepare("SELECT product_id,status,price_usdc FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first() as any;
+      if (!product || String(product.status) !== "ACTIVE" || Number(product.price_usdc) !== STANDARD_TIER.price_usdc) {
         logX402Route503(request, "X402_PRODUCT_NOT_READY", {
-          product_id: "atlas_ai_data_qa_v1",
+          product_id: OFFER_PRODUCT_ID,
           product_status: product ? String(product.status) : "MISSING",
-          price_matches: !!product && Number(product.price_usdc) === 15,
+          price_matches: !!product && Number(product.price_usdc) === STANDARD_TIER.price_usdc,
         });
         return json({ ok: false, error: "X402_PRODUCT_NOT_READY" }, 503);
       }
@@ -492,7 +542,7 @@ export default {
         const parsed = ext === "xlsx" ? await extractXLSX(input.__file_bytes) : extractCSV(input.__file_bytes);
         const usable = parsed.filter((r:any) => r && Object.values(r).some((v:any) => v !== null && v !== undefined && String(v).trim() !== ""));
         if (!usable.length) return json({ok:false,error:"EMPTY_DATASET"},400);
-        if (parsed.length > 5000) return json({ok:false,error:"ROW_LIMIT_EXCEEDED",max_rows:5000,received_rows:parsed.length},413);
+        if (parsed.length > STANDARD_TIER.max_rows) return json({ok:false,error:"ROW_LIMIT_EXCEEDED",max_rows:STANDARD_TIER.max_rows,received_rows:parsed.length},413);
       } catch (e:any) {
         return json({ok:false,error:"INVALID_DATASET",detail:String(e?.message || e)},400);
       }
@@ -502,7 +552,7 @@ export default {
       const nonceKey = "x402_nonce|" + nonce;
       const nonceClaim = await env.DB.prepare(
         "INSERT INTO execution_state (idempotency_key,record_kind,status,payload_json,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(idempotency_key) DO NOTHING"
-      ).bind(nonceKey, "x402_nonce", "SETTLEMENT_RESERVED", JSON.stringify({ nonce, product_id: "atlas_ai_data_qa_v1" })).run();
+      ).bind(nonceKey, "x402_nonce", "SETTLEMENT_RESERVED", JSON.stringify({ nonce, product_id: OFFER_PRODUCT_ID })).run();
       if (Number(nonceClaim.meta?.changes || 0) !== 1) return json({ ok: false, error: "PAYMENT_NONCE_ALREADY_USED" }, 409);
 
       const facilitator = String(env.X402_FACILITATOR_URL || "https://facilitator.openx402.ai").replace(/\/$/, "");
@@ -511,7 +561,7 @@ export default {
       try { verifyResponse = await fetch(facilitator + "/verify", { method: "POST", headers: { "content-type": "application/json" }, body: facilitatorBody, signal: AbortSignal.timeout(15000) }); } catch (e) {
         await env.DB.prepare("DELETE FROM execution_state WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'").bind(nonceKey).run();
         logX402Route503(request, "X402_VERIFY_UNAVAILABLE", {
-          product_id: "atlas_ai_data_qa_v1",
+          product_id: OFFER_PRODUCT_ID,
           dependency: "x402_facilitator",
           phase: "verify",
           failure_kind: "fetch_exception",
@@ -529,9 +579,9 @@ export default {
         // The facilitator may have settled before the connection failed. Never release
         // this nonce on an ambiguous outcome: doing so could allow a duplicate settle.
         await env.DB.prepare("UPDATE execution_state SET status='SETTLEMENT_REVIEW', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'")
-          .bind(JSON.stringify({ nonce, product_id: "atlas_ai_data_qa_v1", settlement_state: "UNKNOWN", reason: "settle_request_outcome_unknown" }), nonceKey).run();
+          .bind(JSON.stringify({ nonce, product_id: OFFER_PRODUCT_ID, settlement_state: "UNKNOWN", reason: "settle_request_outcome_unknown" }), nonceKey).run();
         logX402Route503(request, "X402_SETTLEMENT_REVIEW_REQUIRED", {
-          product_id: "atlas_ai_data_qa_v1",
+          product_id: OFFER_PRODUCT_ID,
           phase: "settle",
           settlement_state: "UNKNOWN",
           manual_reconciliation_required: true,
@@ -543,9 +593,9 @@ export default {
         // A malformed or negative settlement response is not enough to prove no funds
         // moved. Keep the nonce locked and require reconciliation before any retry.
         await env.DB.prepare("UPDATE execution_state SET status='SETTLEMENT_REVIEW', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'")
-          .bind(JSON.stringify({ nonce, product_id: "atlas_ai_data_qa_v1", settlement_state: "UNKNOWN_OR_UNCONFIRMED", http_status: settleResponse.status, reason: String(settleData?.errorReason || "invalid_facilitator_settlement_response") }), nonceKey).run();
+          .bind(JSON.stringify({ nonce, product_id: OFFER_PRODUCT_ID, settlement_state: "UNKNOWN_OR_UNCONFIRMED", http_status: settleResponse.status, reason: String(settleData?.errorReason || "invalid_facilitator_settlement_response") }), nonceKey).run();
         logX402Route503(request, "X402_SETTLEMENT_REVIEW_REQUIRED", {
-          product_id: "atlas_ai_data_qa_v1",
+          product_id: OFFER_PRODUCT_ID,
           phase: "settle",
           settlement_state: "UNKNOWN_OR_UNCONFIRMED",
           facilitator_http_status: settleResponse.status,
@@ -553,12 +603,12 @@ export default {
         });
         return json({ ok: false, error: "X402_SETTLEMENT_REVIEW_REQUIRED", reason: "Facilitator did not provide a confirmed settlement transaction; nonce locked to prevent duplicate settlement." }, 503);
       }
-      await env.DB.prepare("UPDATE execution_state SET status='SETTLED', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=?").bind(JSON.stringify({ nonce, tx_hash: String(settleData.transaction), product_id: "atlas_ai_data_qa_v1" }), nonceKey).run();
+      await env.DB.prepare("UPDATE execution_state SET status='SETTLED', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=?").bind(JSON.stringify({ nonce, tx_hash: String(settleData.transaction), product_id: OFFER_PRODUCT_ID }), nonceKey).run();
 
       input.tx_hash = String(settleData.transaction);
       input.__order_id = "X402-" + String(settleData.transaction).slice(2, 18);
       input.__x402_expected_amount = Number(paymentRequirements.amount) / 1e6;
-      input.__x402_product_id = "atlas_ai_data_qa_v1";
+      input.__x402_product_id = OFFER_PRODUCT_ID;
       input.__settlement_mode = "REAL";
       input.__chain_id = "eip155:8453";
 
@@ -939,7 +989,7 @@ export default {
       // That wasted reads and made overlapping report sends possible at schedule boundaries.
       const scheduledJobs = [
         ['daily_report', '0 21 * * *', () => runDailyReport(env, undefined, alertAdapter)],
-        ['retention', '0 21 * * *', () => runRetention(env.DB)],
+        ['retention', '0 21 * * *', () => runRetention(env.DB, { env: env as any })],
         ['revenue_watch', '*/30 * * * *', () => runRevenueWatch(env, undefined, alertAdapter)],
         ['telegraph_monitor', '*/15 * * * *', () => runTelegraphMonitor(env, undefined, alertAdapter)],
         ['growth_cycle', '*/15 * * * *', () => runGrowthCycle(env.DB, env.ATLAS_ORIGIN || 'https://atlas-worker.hosamhosaam5.workers.dev')],
