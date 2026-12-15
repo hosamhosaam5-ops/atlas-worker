@@ -178,23 +178,61 @@ function parseDate(value) {
   return Number.isFinite(n)?new Date(n):null;
 }
 
+// Per-scan circuit-breaker snapshot (migration 0008 / PR #192): each scan
+// row records the source's breaker state AFTER its outcome was recorded, so
+// the row is self-describing without joining demand_source_health (which
+// only holds the latest state). Callers may pass breaker_state /
+// consecutive_failures / cooldown_ms explicitly; otherwise the current
+// demand_source_health row is read here. Missing/unreadable health leaves
+// the three values NULL — never invented. On a pre-0008 database (columns
+// absent, e.g. production before the founder applies 0008) the insert falls
+// back to the legacy column set so scan metrics keep flowing.
 export async function recordDemandScanSourceRun(db, metrics) {
+  let breakerState = metrics.breaker_state ?? null;
+  let consecutiveFailures = metrics.consecutive_failures ?? null;
+  let cooldownMs = metrics.cooldown_ms ?? null;
+  if (breakerState === null && consecutiveFailures === null && cooldownMs === null) {
+    try {
+      const health = await db.prepare(
+        'SELECT state,consecutive_failures,cooldown_ms FROM demand_source_health WHERE source=?'
+      ).bind(metrics.source).first();
+      if (health) {
+        breakerState = health.state ?? null;
+        consecutiveFailures = health.consecutive_failures ?? null;
+        cooldownMs = health.cooldown_ms ?? null;
+      }
+    } catch { /* health unreadable: snapshot stays NULL, metrics still write */ }
+  }
+  const baseBinds = [
+    metrics.scan_id, metrics.source, metrics.raw_count, metrics.raw_recent_count,
+    metrics.accepted_count, metrics.rejected_count, metrics.rejection_counts_json,
+    metrics.duplicate_count, metrics.response_ms, metrics.http_status, metrics.source_status,
+    metrics.error_code, metrics.started_at, metrics.finished_at
+  ];
   try {
     await db.prepare(`INSERT INTO demand_scan_source_runs(
       scan_id,source,raw_count,raw_recent_count,accepted_count,rejected_count,
       rejection_counts_json,duplicate_count,response_ms,http_status,source_status,error_code,
-      started_at,finished_at
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(
-        metrics.scan_id, metrics.source, metrics.raw_count, metrics.raw_recent_count,
-        metrics.accepted_count, metrics.rejected_count, metrics.rejection_counts_json,
-        metrics.duplicate_count, metrics.response_ms, metrics.http_status, metrics.source_status,
-        metrics.error_code, metrics.started_at, metrics.finished_at
-      ).run();
+      started_at,finished_at,breaker_state,consecutive_failures,cooldown_ms
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(...baseBinds, breakerState, consecutiveFailures, cooldownMs).run();
     return true;
-  } catch {
-    // Metrics are best-effort: an observability write must never stop demand discovery.
-    return false;
+  } catch (e) {
+    if (!/no such column|has no column named/i.test(String(e?.message || e))) {
+      // Metrics are best-effort: an observability write must never stop demand discovery.
+      return false;
+    }
+    try {
+      await db.prepare(`INSERT INTO demand_scan_source_runs(
+        scan_id,source,raw_count,raw_recent_count,accepted_count,rejected_count,
+        rejection_counts_json,duplicate_count,response_ms,http_status,source_status,error_code,
+        started_at,finished_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(...baseBinds).run();
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

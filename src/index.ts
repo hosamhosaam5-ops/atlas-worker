@@ -72,6 +72,8 @@ import { OFFER_PRODUCT_ID, STANDARD_TIER, publicOfferSummary, trialAlreadyUsed }
 // @ts-ignore
 import { renderLandingPage, renderSupportPage, handleHumanCheckout, htmlResponse } from './human/pages.js';
 // @ts-ignore
+import { handleFreePreview } from './human/preview.js';
+// @ts-ignore
 import { getDemandStatus } from './autonomy/demand-status.js';
 
 interface Env {
@@ -268,6 +270,29 @@ export default {
     if ((pathname === "/" || pathname === "/offer") && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return htmlResponse(renderLandingPage({ active, origin }));
+    }
+    // Free preview (development wave 2026-12-15): POST /preview, JSON {csv}
+    // or text/csv. Free tier of the official offer — works while paid
+    // checkout is PAUSED, stores nothing (handler has no DB access),
+    // rate-limited and body-capped like every other unauthenticated route.
+    if (pathname === "/preview") {
+      if (request.method !== "POST") {
+        return new Response(JSON.stringify({ ok: false, error: "METHOD_NOT_ALLOWED", message: "POST CSV text or JSON {\"csv\": \"...\"} to /preview." }),
+          { status: 405, headers: { "content-type": "application/json", "cache-control": "no-store", Allow: "POST" } });
+      }
+      const limited = rateLimit(request, { bucket: "preview", limit: 10, windowMs: 60_000 });
+      if (limited) return limited;
+      const tooBig = contentLengthPreReject(request, BODY_LIMITS.preview);
+      if (tooBig) return tooBig;
+      let bytes: Uint8Array;
+      try {
+        bytes = await readBodyLimited(request, BODY_LIMITS.preview);
+      } catch (e: any) {
+        if (e instanceof BodyTooLargeError) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE", max_bytes: e.max_bytes }, 413);
+        throw e;
+      }
+      const active = await atlasOfferIsActive(env.DB, env, request.url);
+      return handleFreePreview(request, bytes, { active, origin });
     }
     if (pathname === "/support" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);

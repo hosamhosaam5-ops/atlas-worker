@@ -163,13 +163,38 @@ async function paidClean(request, url, env, facilitatorFetch) {
   });
 }
 
+// Clean v1 retirement switch (development wave 2026-12-15). Default OFF =
+// current truth: this separately deployed worker still serves its preview
+// and paid clean routes. The founder flips it by setting the Worker var
+// CLEAN_V1_RETIRED="true" (wrangler.clean-v1.toml [vars] or the Cloudflare
+// dashboard) and redeploying THIS worker — see STATUS.md for the exact
+// step. When on, every clean-v1 surface returns 410 pointing at the one
+// official offer; /health stays 200 and reports retired:true so monitoring
+// tells the truth instead of looking like an outage. No silent break: the
+// flip is explicit, reversible (set back to "false" + redeploy), and the
+// 410 body says where the official offer lives. (Not exported: workerd
+// treats named exports of a Worker entry as handlers.)
+function isCleanV1Retired(env = {}) {
+  return String(env?.CLEAN_V1_RETIRED ?? '').trim().toLowerCase() === 'true';
+}
+
+const CLEAN_V1_OFFICIAL_OFFER_URL = 'https://atlas-worker.hosamhosaam5.workers.dev/offer';
+
 export function createCleanV1Worker({ facilitatorFetch = (...args) => fetch(...args) } = {}) {
   return {
     async fetch(request, env = {}) {
       const url = new URL(request.url);
       try {
         if (url.pathname === '/health' && request.method === 'GET') {
-          return json({ ok: true, service: 'atlas-clean-v1', mode: 'isolated' });
+          return json({ ok: true, service: 'atlas-clean-v1', mode: 'isolated', retired: isCleanV1Retired(env) });
+        }
+        if (isCleanV1Retired(env) && (url.pathname === '/x402/clean_v1/preview' || url.pathname === '/x402/clean_v1')) {
+          return json({
+            code: 'CLEAN_V1_RETIRED',
+            message: 'The Clean v1 worker is retired. The one official ATLAS offer (currently PAUSED — do not submit payment) is at ' + CLEAN_V1_OFFICIAL_OFFER_URL,
+            official_offer: CLEAN_V1_OFFICIAL_OFFER_URL,
+            offer_status: 'PAUSED',
+          }, 410);
         }
         if (url.pathname === '/x402/clean_v1/preview' && (request.method === 'GET' || request.method === 'POST')) {
           return await preview(request, url);

@@ -21,7 +21,9 @@ async function previewPost(rowCount, ip) {
 test('health is isolated and does not reference a database or secret binding', async () => {
   const response = await worker.fetch(request('GET', '/health'));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: 'atlas-clean-v1', mode: 'isolated' });
+  // retired:false is the development-wave retirement switch default (off =
+  // still serving); health reports it so monitoring tells the truth.
+  assert.deepEqual(await response.json(), { ok: true, service: 'atlas-clean-v1', mode: 'isolated', retired: false });
 });
 
 test('POST preview returns at most 10 cleaned rows for a 200-row CSV', async () => {
