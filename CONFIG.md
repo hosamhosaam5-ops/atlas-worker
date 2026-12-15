@@ -19,8 +19,9 @@ or anywhere in source — names only. For what is live/paused/mock today, see
 |---|---|---|---|
 | `AI_PROVIDER` | `ROUTER` in production (Workers AI first, OpenRouter fallback); `MOCK` in tests | `OPENROUTER` | `OPENROUTER_API_KEY` |
 | `BRAVE` | `TAVILY` in production — legacy variable name: `TAVILY` selects Tavily search, `LIVE` selects Brave, `MOCK` in tests | `LIVE` | `TAVILY_API_KEY` for Tavily, `BRAVE_API_KEY` for Brave |
-| `EMAIL_PROVIDER` | `MOCK` | `RESEND` | `RESEND_API_KEY`, `EMAIL_FROM` |
-| `PAYMENT_PROVIDER` | `BASE_RPC` in production config, but payment proof stays MOCK-only until the founder decides otherwise (see STATUS.md) | `BASE_RPC` | none (public RPC) |
+| `EMAIL_PROVIDER` | `MOCK` (email never promised as delivery) | `RESEND` | `RESEND_API_KEY`, `EMAIL_FROM` |
+| `DELIVERY_PROVIDER` | `API` in production (immediate API/A2A response + order status) | `API`/`A2A` | none |
+| `PAYMENT_PROVIDER` | `BASE_RPC` in production; real x402/USDC revenue authorized 2026-12-16 (see STATUS.md) | `BASE_RPC` | none (public RPC) |
 | `FILE_STORAGE` | `LOCAL` | `R2` | `FILES_R2` R2 bucket binding (see commented block in wrangler.toml; bucket not created yet) |
 | `DATAPOINT_PROVIDER` | `MOCK` | `LIVE` | none (public endpoint) |
 | `BOUNTYBOOK_PROVIDER` | `MOCK` | `LIVE` | none (session token at runtime) |
@@ -39,7 +40,10 @@ or anywhere in source — names only. For what is live/paused/mock today, see
 | `EMAIL_TIMEOUT_MS` | `15000` | email provider timeout |
 | `BASE_RPC_URL` | `https://mainnet.base.org` | Base RPC override (read-only) |
 | `FILES_R2` | binding (not yet enabled) | R2 customer-file storage; D1 fallback when unbound. SHA-256 is stored either way |
-| `DEMAND_WINDOW_STARTED_AT` | unset | optional config override for the 14-day demand window start; unset = window state table decides (not started while paused) |
+| `DEMAND_WINDOW_STARTED_AT` | unset | optional config override for the 14-day demand window start; preferred start is founder-gated MCP `start_demand_window` once discovery is live |
+| `X402_CONFIRMATION_RETRIES` | `5` | bounded receipt-confirmation retries after facilitator settlement before 202 PENDING_CONFIRMATION |
+| `X402_CONFIRMATION_DELAY_MS` | `2000` | delay between confirmation retries |
+| `CLEAN_V1_RETIRED` | `true` in `wrangler.clean-v1.toml` | clean-v1 worker returns 410 to the official offer when `true` |
 
 ## PINNED IN CODE (not env — changing requires a founder decision)
 

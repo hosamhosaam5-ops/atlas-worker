@@ -10,3 +10,8 @@ head_sampling_rate = 1.0
 
 [vars]
 FACILITATOR_URL = "https://facilitator.openx402.ai"
+# CEO launch 2026-12-16: Clean v1 is retired; the one official offer
+# (trial/agent/standard tiers) is live on the main Worker. Deploying this
+# config makes every clean-v1 surface return 410 pointing at the official
+# offer. Reversible only by setting "false" + redeploying this worker.
+CLEAN_V1_RETIRED = "true"

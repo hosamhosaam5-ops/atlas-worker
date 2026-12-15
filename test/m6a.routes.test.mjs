@@ -135,7 +135,9 @@ test('route.dev-endpoints: explicit local mode enables diagnostics; a single X40
   }
 
   // Separate local Worker deliberately lacks DEV_MODE. X402_TEST_MODE alone must not
-  // bootstrap a synthetic ACTIVE product or bypass the live-delivery readiness gate.
+  // bootstrap a synthetic ACTIVE product: with no product row the offer is
+  // paused and the paid route fails closed (email MOCK no longer gates —
+  // delivery is the API response — but a missing product still does).
   const proc2 = spawn('npx', ['wrangler', 'dev', '--local', '--port', '8798', '--persist-to', path.join(ROOT, '.wrangler-m6a'), '--var', 'X402_TEST_MODE:1', '--var', 'DELIVERY_PROVIDER:EMAIL'], { cwd: ROOT, stdio: 'ignore', detached: true });
   proc2.unref();
   try {
@@ -149,8 +151,7 @@ test('route.dev-endpoints: explicit local mode enables diagnostics; a single X40
     const blocked = await fetch('http://127.0.0.1:8798/x402/atlas_ai_data_qa_v1');
     assert.equal(blocked.status, 503);
     const blockedBody = await blocked.json();
-    assert.equal(blockedBody.error, 'X402_OFFER_NOT_READY');
-    assert.equal(blockedBody.detail, 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
+    assert.equal(blockedBody.error, 'X402_PRODUCT_NOT_READY');
     assert.equal(blocked.headers.get('PAYMENT-REQUIRED'), null);
 
     const catalog = await (await fetch('http://127.0.0.1:8798/catalog.json')).json();

@@ -72,8 +72,12 @@ export async function ensureAutonomySchema(db){
   await db.prepare(`CREATE TABLE IF NOT EXISTS demand_signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, signal_key TEXT NOT NULL,
     request_summary TEXT, score REAL DEFAULT 0, status TEXT DEFAULT 'NEW',
+    source_url TEXT, intent TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
   )`).run();
+  for (const col of ['source_url TEXT', 'intent TEXT', 'last_verified_at TEXT']) {
+    try { await db.prepare('ALTER TABLE demand_signals ADD COLUMN ' + col).run(); } catch { /* already present */ }
+  }
   await db.prepare(`INSERT OR IGNORE INTO autonomy_policies(policy_id) VALUES ('default')`).run();
   await db.prepare(`INSERT OR IGNORE INTO pricing_rules(rule_id,min_usdc,max_usdc,multiplier) VALUES ('default',15,5000,1)`).run();
   await db.prepare(`INSERT OR IGNORE INTO agent_identity(identity_id,display_name,protocol) VALUES ('atlas','ATLAS','MCP/A2A')`).run();

@@ -1,0 +1,288 @@
+// ATLAS Verify HTTP handler: free preview + paid x402 operations.
+//
+// Ordering contract (same as the data-QA x402 route):
+//   1. Rate limit + body cap before anything expensive.
+//   2. PAYMENT-SIGNATURE presence/format/amount checked before the body
+//      is parsed (an unpaid caller cannot force work).
+//   3. Input validated BEFORE nonce claim/verify/settle — malformed
+//      input is refused with 400 and never charged.
+//   4. Settlement via src/core/x402-settle.js (nonce claimed atomically,
+//      ambiguous outcomes lock the nonce for reconciliation).
+//   5. Execution after settlement; upstream lookup failures degrade to
+//      review/unknown inside the result, never to a paid failure.
+//   6. Settlement recorded in order_ledger (tx, operation, amount,
+//      payer wallet, verdict counts). Customer inputs (emails/domains)
+//      are NOT stored anywhere.
+//
+// Paid operations run only while the atlas_verify_v1 product row is
+// ACTIVE at the canonical price and readiness gates pass. The free
+// preview always works and has no DB access at all.
+
+import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited, rateLimit } from '../core/http-limits.js';
+import { isLocalX402TestMode } from '../core/runtimeFlags.js';
+import { getPaidOfferReadinessError } from '../core/paidOfferReadiness.js';
+import { parsePaymentSignatureHeader, paymentRequirementsMatch, settleX402Payment } from '../core/x402-settle.js';
+import { ensureOrderSchema } from '../orders/schema.js';
+import { ensureCommercialSchema, upsertProduct } from '../commercial/control.js';
+import {
+  VERIFY_PRODUCT_ID, VERIFY_NAME, VERIFY_DESCRIPTION, VERIFY_CANONICAL_PRICE_USDC,
+  VERIFY_OPERATIONS, verifyRequirements, publicVerifySummary,
+} from './catalog.js';
+import {
+  validateVerifyInput, verifyEmail, verifyEmailsBatch, verifyDomain,
+  enrichCompany, truncateEmailResult, truncateDomainProfile,
+} from './engine.js';
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
+  });
+}
+
+export async function atlasVerifyIsActive(db, env, requestUrl) {
+  if (!isLocalX402TestMode(env, requestUrl) && getPaidOfferReadinessError(env)) return false;
+  try {
+    const p = await db.prepare('SELECT status,price_usdc FROM products WHERE product_id=?')
+      .bind(VERIFY_PRODUCT_ID).first();
+    return !!p && String(p.status) === 'ACTIVE'
+      && Number(p.price_usdc) === VERIFY_CANONICAL_PRICE_USDC;
+  } catch {
+    return false;
+  }
+}
+
+async function readJsonBody(request) {
+  const tooBig = contentLengthPreReject(request, BODY_LIMITS.verify);
+  if (tooBig) return { errorResponse: tooBig };
+  let bytes;
+  try {
+    bytes = await readBodyLimited(request, BODY_LIMITS.verify);
+  } catch (e) {
+    if (e instanceof BodyTooLargeError) {
+      return { errorResponse: json({ ok: false, error: 'REQUEST_BODY_TOO_LARGE', max_bytes: e.max_bytes }, 413) };
+    }
+    throw e;
+  }
+  try {
+    return { body: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { errorResponse: json({ ok: false, error: 'INVALID_JSON_BODY', message: 'Send a JSON body. Not charged.' }, 400) };
+  }
+}
+
+export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '', skipRateLimit = false } = {}) {
+  if (request.method !== 'POST') {
+    return json({
+      ok: false, error: 'METHOD_NOT_ALLOWED',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]} or {"domain":"acme.com"} to /v1/preview. Free, truncated evidence, nothing stored.',
+    }, 405, { Allow: 'POST' });
+  }
+  if (!skipRateLimit) {
+    const limited = rateLimit(request, { bucket: 'verify-preview', limit: 10, windowMs: 60_000 });
+    if (limited) return limited;
+  }
+  const { body, errorResponse } = await readJsonBody(request);
+  if (errorResponse) return errorResponse;
+  const validation = validateVerifyInput('preview', body);
+  if (!validation.ok) return json({ ok: false, ...validation, charged: false }, 400);
+
+  const paidHint = {
+    paid_operations: VERIFY_OPERATIONS.map((op) => ({
+      id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path,
+    })),
+    note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence.',
+  };
+  if (validation.input.emails) {
+    const { results, summary } = await verifyEmailsBatch(fetchFn, validation.input.emails);
+    return json({
+      ok: true, preview: true, stored: false,
+      results: results.map(truncateEmailResult),
+      summary: { total: summary.total, accept: summary.accept, review: summary.review, reject: summary.reject },
+      ...paidHint,
+    });
+  }
+  const profile = await verifyDomain(fetchFn, validation.input.domain);
+  return json({
+    ok: true, preview: true, stored: false,
+    profile: truncateDomainProfile(profile),
+    ...paidHint,
+  });
+}
+
+async function executeOperation(fetchFn, operation, input) {
+  if (operation.id === 'verify_email') return verifyEmail(fetchFn, input.email, { auth: true });
+  if (operation.id === 'verify_emails_batch') return verifyEmailsBatch(fetchFn, input.emails);
+  if (operation.id === 'verify_domain') return verifyDomain(fetchFn, input.domain);
+  if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain);
+  throw new Error('UNKNOWN_OPERATION');
+}
+
+function ledgerSummary(operation, result) {
+  // Counts only — never customer emails/domains.
+  if (operation.id === 'verify_emails_batch') return { operation: operation.id, ...result.summary };
+  if (operation.id === 'verify_email') return { operation: operation.id, verdict: result.verdict };
+  if (operation.id === 'verify_domain') return { operation: operation.id, mail_readiness: result.mail_readiness };
+  return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true };
+}
+
+async function recordVerifyLedger(db, { orderId, txHash, operation, payerWallet, status, summary }) {
+  const insert = () => db.prepare(
+    `INSERT INTO order_ledger (order_id, client_email, tx_hash, status, payment_status,
+       amount_paid, price_source, expected_amount, rows_in, rows_out, product_id,
+       delivery_channel, delivery_status, qa_report, settlement_mode, chain_id,
+       payer_wallet, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
+     ON CONFLICT(order_id) DO NOTHING`,
+  ).bind(
+    orderId, '', txHash, status, 'PAID',
+    operation.price_usdc, operation.price_source, operation.price_usdc,
+    summary.total ?? 1, summary.total ?? 1, VERIFY_PRODUCT_ID,
+    'api', status === 'DELIVERED' ? 'DELIVERED' : 'REVIEW_REQUIRED',
+    JSON.stringify(summary), 'REAL', 'eip155:8453', payerWallet || null,
+  ).run();
+  try {
+    await insert();
+  } catch {
+    // Local/test schema may not exist yet; production tables come from
+    // migrations. Ensure once and retry — a paid delivery must still be
+    // recorded for reconciliation and revenue accounting.
+    await db.prepare(`CREATE TABLE IF NOT EXISTS order_ledger (
+      order_id TEXT PRIMARY KEY, client_email TEXT, tx_hash TEXT, quote_ref TEXT,
+      status TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT, error TEXT)`).run();
+    await ensureOrderSchema(db);
+    await insert();
+  }
+}
+
+export async function handleVerifyPaid(request, env, operation, { fetchFn = fetch, origin = '', skipRateLimit = false } = {}) {
+  if (!['GET', 'HEAD', 'POST'].includes(request.method)) {
+    return json({ ok: false, error: 'METHOD_NOT_ALLOWED', message: 'GET for the x402 challenge, POST with PAYMENT-SIGNATURE to run ' + operation.id + '.' }, 405, { Allow: 'GET, HEAD, POST' });
+  }
+  if (request.method === 'POST' && !skipRateLimit) {
+    const limited = rateLimit(request, { bucket: 'verify-' + operation.id, limit: 30, windowMs: 60_000 });
+    if (limited) return limited;
+  }
+  const localTestMode = isLocalX402TestMode(env, request.url);
+  if (localTestMode) {
+    // Test-only bootstrap, mirroring the data-QA route: never overwrites
+    // an existing (possibly paused) production product row.
+    await ensureCommercialSchema(env.DB);
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS order_ledger (
+      order_id TEXT PRIMARY KEY, client_email TEXT, tx_hash TEXT, quote_ref TEXT,
+      status TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT, error TEXT)`).run();
+    await ensureOrderSchema(env.DB);
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS execution_state (
+      idempotency_key TEXT PRIMARY KEY, record_kind TEXT, status TEXT,
+      payload_json TEXT DEFAULT '{}', error_code TEXT, updated_at TEXT)`).run();
+    const existing = await env.DB.prepare('SELECT product_id FROM products WHERE product_id=?')
+      .bind(VERIFY_PRODUCT_ID).first();
+    if (!existing) {
+      await upsertProduct(env.DB, {
+        product_id: VERIFY_PRODUCT_ID, name: VERIFY_NAME, description: VERIFY_DESCRIPTION,
+        unit: 'call', price_usdc: VERIFY_CANONICAL_PRICE_USDC,
+        pricing_mode: 'FIXED_TIERS', status: 'ACTIVE',
+      });
+    }
+  }
+  if (!localTestMode) {
+    const readinessError = getPaidOfferReadinessError(env);
+    if (readinessError) {
+      return json({ ok: false, error: 'VERIFY_NOT_READY', detail: readinessError, do_not_pay: true }, 503);
+    }
+  }
+  const wallet = String(env.ATLAS_WALLET_ADDRESS || '').trim();
+  if (!wallet) return json({ ok: false, error: 'X402_WALLET_NOT_CONFIGURED', do_not_pay: true }, 503);
+  if (!await atlasVerifyIsActive(env.DB, env, request.url)) {
+    return json({
+      ok: false, error: 'VERIFY_NOT_ACTIVE', do_not_pay: true,
+      message: 'ATLAS Verify paid operations are paused. Do not submit payment. The free preview at /v1/preview still works.',
+      verify: publicVerifySummary({ active: false, origin }),
+    }, 503);
+  }
+
+  const requirements = verifyRequirements(origin, operation, wallet);
+  const paymentRequiredHeader = btoa(JSON.stringify(requirements));
+  const challenge = (body, status = 402) => json(body, status, { 'PAYMENT-REQUIRED': paymentRequiredHeader });
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    return new Response(request.method === 'HEAD' ? null : JSON.stringify(requirements), {
+      status: 402,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'PAYMENT-REQUIRED': paymentRequiredHeader },
+    });
+  }
+
+  // Signature presence/format/amount before body parsing.
+  const parsedSignature = parsePaymentSignatureHeader(request.headers.get('PAYMENT-SIGNATURE'));
+  if (!parsedSignature.ok) return challenge({ ok: false, error: parsedSignature.error });
+  const paymentPayload = parsedSignature.payload;
+  if (!paymentRequirementsMatch(paymentPayload.accepted, requirements)) {
+    return challenge({
+      ok: false, error: 'PAYMENT_REQUIREMENTS_MISMATCH',
+      message: 'Amount must exactly match ' + operation.id + ': '
+        + requirements.accepts[0].amount + ' base units (' + operation.price_usdc
+        + ' USDC) to the ATLAS wallet on Base. Not charged.',
+    });
+  }
+
+  // Input validation BEFORE settlement: malformed input is never charged.
+  const { body, errorResponse } = await readJsonBody(request);
+  if (errorResponse) return errorResponse;
+  const validation = validateVerifyInput(operation.id, body);
+  if (!validation.ok) {
+    return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
+  }
+
+  const settlement = await settleX402Payment({
+    db: env.DB, env, fetchFn, paymentPayload,
+    paymentRequirements: requirements.accepts[0],
+    productId: VERIFY_PRODUCT_ID,
+    priceSource: operation.price_source,
+    operationId: operation.id,
+  });
+  if (!settlement.ok) {
+    return settlement.paymentRequired
+      ? challenge(settlement.body, settlement.status)
+      : json(settlement.body, settlement.status);
+  }
+
+  const orderId = 'X402-' + settlement.txHash.slice(2, 18);
+  const paymentHeaders = { 'PAYMENT-RESPONSE': btoa(JSON.stringify(settlement.settleData)) };
+  let result;
+  try {
+    result = await executeOperation(fetchFn, operation, validation.input);
+  } catch (e) {
+    // Settlement already succeeded; preserve the paid transaction for
+    // reconciliation and tell the customer not to pay again.
+    const summary = { operation: operation.id, error: String(e?.message || e).slice(0, 200) };
+    try {
+      await recordVerifyLedger(env.DB, {
+        orderId, txHash: settlement.txHash, operation,
+        payerWallet: settlement.payerWallet, status: 'REVIEW_REQUIRED', summary,
+      });
+    } catch { /* nonce record still proves settlement for reconciliation */ }
+    return json({
+      ok: false, pending: true, operation_id: operation.id, order_id: orderId,
+      payment: settlement.settleData,
+      message: 'Payment settled and recorded; delivery needs reconciliation. Do not pay again.',
+    }, 202, paymentHeaders);
+  }
+
+  const summary = ledgerSummary(operation, result);
+  try {
+    await recordVerifyLedger(env.DB, {
+      orderId, txHash: settlement.txHash, operation,
+      payerWallet: settlement.payerWallet, status: 'DELIVERED', summary,
+    });
+  } catch { /* delivery still happens; nonce SETTLED record remains for reconciliation */ }
+
+  return json({
+    ok: true,
+    product_id: VERIFY_PRODUCT_ID,
+    operation_id: operation.id,
+    price_usdc: operation.price_usdc,
+    order_id: orderId,
+    payment: settlement.settleData,
+    stored_inputs: false,
+    result,
+  }, 200, paymentHeaders);
+}

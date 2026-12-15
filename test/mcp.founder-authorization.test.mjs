@@ -80,17 +80,18 @@ test('paid offer readiness fails closed when configuration is absent', async () 
     EMAIL_FROM: 'atlas@example.invalid',
     EMAIL_DOMAIN_VERIFIED: '1',
   };
-  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_PROVIDER: 'resend' }), 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
-  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_PROVIDER: ' RESEND ' }), 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
-  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_DOMAIN_VERIFIED: '0' }), 'PAID_EMAIL_DOMAIN_NOT_VERIFIED');
-  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_DOMAIN_VERIFIED: undefined }), 'PAID_EMAIL_DOMAIN_NOT_VERIFIED');
+  // CEO launch: delivery is the immediate API/A2A response; email (MOCK)
+  // never gates readiness and is never promised.
+  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_PROVIDER: 'MOCK', DELIVERY_PROVIDER: 'API' }), null);
+  assert.equal(getPaidOfferReadinessError({ ...validPayment, EMAIL_PROVIDER: 'MOCK', DELIVERY_PROVIDER: 'A2A' }), null);
+  assert.equal(getPaidOfferReadinessError({ ...validPayment, DELIVERY_PROVIDER: 'PIGEON' }), 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
   assert.equal(getPaidOfferReadinessError({ ...validPayment, FILE_STORAGE: 'R2' }), 'PAID_STORAGE_PROVIDER_NOT_READY');
   assert.equal(getPaidOfferReadinessError({ ...validPayment, FILE_STORAGE: 'invalid' }), 'PAID_STORAGE_PROVIDER_NOT_READY');
   assert.equal(getPaidOfferReadinessError({ ...validPayment, FILE_STORAGE: 'LOCAL', DB: null }), 'PAID_STORAGE_PROVIDER_NOT_READY');
   assert.equal(getPaidOfferReadinessError(validPayment), null);
 });
 
-test('paid offer readiness rejects mock email, missing secrets, invalid wallet, unverified domain, and unavailable storage', async () => {
+test('paid offer readiness: API delivery needs payment/wallet/storage only; mock email does not gate', async () => {
   const { getPaidOfferReadinessError } = await import('../src/core/paidOfferReadiness.js');
   const storage = { FILE_STORAGE: 'LOCAL', DB: {} };
   const wallet = '0x' + '1'.repeat(40);
@@ -104,11 +105,10 @@ test('paid offer readiness rejects mock email, missing secrets, invalid wallet, 
   };
 
   assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, PAYMENT_PROVIDER: 'MOCK' }), 'PAID_PAYMENT_PROVIDER_NOT_READY');
-  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, EMAIL_PROVIDER: 'MOCK' }), 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
+  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, EMAIL_PROVIDER: 'MOCK' }), null); // API delivery, email not promised
   assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, ATLAS_WALLET_ADDRESS: 'bad' }), 'PAID_WALLET_NOT_CONFIGURED');
-  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, EMAIL_DOMAIN_VERIFIED: '0' }), 'PAID_EMAIL_DOMAIN_NOT_VERIFIED');
-  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, EMAIL_DOMAIN_VERIFIED: undefined }), 'PAID_EMAIL_DOMAIN_NOT_VERIFIED');
-  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, RESEND_API_KEY: '' }), 'PAID_EMAIL_CONFIGURATION_REQUIRED');
+  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, DELIVERY_PROVIDER: 'UNKNOWN' }), 'PAID_DELIVERY_PROVIDER_NOT_LIVE');
+  assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, RESEND_API_KEY: '' }), null); // email config irrelevant to API delivery
   assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, FILE_STORAGE: 'R2' }), 'PAID_STORAGE_PROVIDER_NOT_READY');
   assert.equal(getPaidOfferReadinessError({ ...storage, ...sendConfig, FILE_STORAGE: 'invalid' }), 'PAID_STORAGE_PROVIDER_NOT_READY');
   assert.equal(getPaidOfferReadinessError({ ...sendConfig, FILE_STORAGE: 'LOCAL', DB: null }), 'PAID_STORAGE_PROVIDER_NOT_READY');

@@ -1,12 +1,12 @@
-// Human customer path (Wave 3): landing/offer page, support/refund page,
-// and the human checkout endpoint. Arabic + English, served by the Worker.
+// Human customer path: landing/offer page, support/refund page, and the
+// human checkout endpoint. Arabic + English, served by the Worker.
 //
-// Truthfulness rules (STATUS.md): while the offer is PAUSED every page
-// says so plainly and tells visitors not to pay; payment proof is MOCK
-// only, so no page or endpoint ever claims live payment acceptance.
-// Delivery for humans reuses the existing order pipeline: email delivery
-// through src/orders/email.js (EMAIL_PROVIDER=MOCK by default, Resend is
-// the free-tier-ready live adapter once the founder configures it).
+// Truthfulness rules (CEO launch 2026-12-16): wording is dynamic. While
+// the offer is PAUSED every page says so and tells visitors not to pay.
+// While live, pages state the fixed x402 tiers and the real delivery
+// channel — immediate API/A2A response (audit report + cleaned file +
+// change log) plus order-status lookup. Email is MOCK and is NEVER
+// promised as delivery, in either state.
 import { OFFICIAL_OFFER, OFFER_TIERS, publicOfferSummary, tierById, tierForRows } from '../core/offer.js';
 
 function escapeHtml(value) {
@@ -20,7 +20,7 @@ function tierRows() {
         <tr>
           <td>${escapeHtml(t.name)}</td>
           <td>${t.price_usdc === 0 ? 'Free / مجاناً' : escapeHtml(t.price_usdc) + ' USDC'}</td>
-          <td>${escapeHtml(t.max_rows.toLocaleString('en-US'))}</td>
+          <td>${escapeHtml(t.max_rows.toLocaleString('en-US'))}${t.id === 'preview' ? ' QA / 10 out' : ''}</td>
           <td>${escapeHtml(t.note)}</td>
         </tr>`).join('');
 }
@@ -51,40 +51,41 @@ ${body}
 
 export function renderLandingPage({ active = false, origin = '' } = {}) {
   const statusBlock = active
-    ? `<div class="active"><strong>العرض متاح الآن.</strong> يمكن إرسال طلب مدفوع عبر نقطة الدفع الرسمية أدناه.
-       <div dir="ltr"><strong>The offer is live.</strong> Paid orders are accepted through the official checkout below.</div></div>`
-    : `<div class="paused"><strong>العرض متوقف حالياً (PAUSED).</strong> لا ترسل أي دفعة — لن يُقبل أي طلب مدفوع الآن، وإثبات الدفع ما زال تجريبياً (MOCK) فقط.
-       <div dir="ltr"><strong>The offer is currently PAUSED.</strong> Do not submit payment — no paid order will be accepted right now, and payment proof is still MOCK only.</div></div>`;
+    ? `<div class="active"><strong>العرض متاح الآن.</strong> ادفع بـ USDC عبر x402 واستلم تقرير التدقيق والملف النظيف وسجل التغييرات فوراً في رد الـ API.
+       <div dir="ltr"><strong>The offer is live.</strong> Pay in USDC via x402 and receive the audit report, cleaned file, and change log immediately in the API response. Email delivery is not promised.</div></div>`
+    : `<div class="paused"><strong>العرض متوقف حالياً (PAUSED).</strong> لا ترسل أي دفعة — لن يُقبل أي طلب مدفوع الآن.
+       <div dir="ltr"><strong>The offer is currently PAUSED.</strong> Do not submit payment — no paid order will be accepted right now.</div></div>`;
   const body = `
-<h1>ATLAS — تنظيف البيانات وفحص جودتها</h1>
-<div dir="ltr"><h2>ATLAS Data Cleaning &amp; QA</h2></div>
+<h1>ATLAS — فحص جودة البيانات قبل الاستيراد</h1>
+<div dir="ltr"><h2>ATLAS Pre-Import Data QA</h2></div>
 ${statusBlock}
-<p>ننظّف ملفات CSV وXLSX: إزالة المسافات الزائدة، تحويل الخلايا الفارغة إلى قيم فارغة صريحة،
-حذف الصفوف المكررة تماماً، وإرسال تقرير جودة (QA) مع الملف النظيف بالبريد الإلكتروني.</p>
-<div dir="ltr"><p>We clean CSV/XLSX files: trim fields, empty-to-null, exact-duplicate removal,
-and a QA report delivered with the cleaned file by email.</p></div>
+<p>فحص حتمي (deterministic) قبل استيراد ملفات CSV وXLSX: تقرير تدقيق (audit)،
+ملف نظيف (إزالة المسافات الزائدة، تحويل الخلايا الفارغة إلى قيم فارغة صريحة، حذف الصفوف المكررة تماماً)،
+وسجل تغييرات — يُسلَّم فوراً في رد الـ API/A2A، للبشر والوكلاء. لا نعد بالتسليم بالبريد الإلكتروني.</p>
+<div dir="ltr"><p>Deterministic pre-import QA for CSV/XLSX, for humans and AI agents:
+an audit report, the cleaned file (trim fields, empty-to-null, exact-duplicate removal),
+and a change log — delivered immediately in the API/A2A response. Email delivery is not promised.</p></div>
 
 <h2>الأسعار / Pricing (USDC on Base)</h2>
 <table>
   <thead><tr><th>الباقة / Tier</th><th>السعر / Price</th><th>الحد الأقصى للصفوف / Max rows</th><th>ملاحظة / Note</th></tr></thead>
   <tbody>${tierRows()}</tbody>
 </table>
-<p>محرك تنظيف واحد لكل الباقات؛ السعر يرتفع مع عدد الصفوف. باقة التجربة مرة واحدة لكل عميل.</p>
-<div dir="ltr"><p>One cleaning engine for every tier; price scales with the row cap. The trial tier is one order per customer.</p></div>
+<p>محرك حتمي واحد لكل الباقات. التجربة مرة واحدة لكل عميل (البريد + محفظة الدافع) وتُرفض التكرارات قبل الدفع.</p>
+<div dir="ltr"><p>One deterministic engine for every tier. Trial is one order per customer (email and payer wallet); repeat trial purchases are refused before payment.</p></div>
 
 <h2>كيف يعمل / How it works</h2>
 <ol>
   <li>اختر الباقة المناسبة لعدد صفوف ملفك. <span dir="ltr">Pick the tier that covers your row count.</span></li>
-  <li>ادفع بـ USDC على شبكة Base عبر بروتوكول x402 من نقطة الدفع الرسمية. <span dir="ltr">Pay in USDC on Base via the x402 checkout.</span></li>
-  <li>ارفع ملف CSV أو XLSX وبريدك الإلكتروني. <span dir="ltr">Upload your CSV/XLSX file and email address.</span></li>
-  <li>يصلك الملف النظيف وتقرير الجودة بالبريد. <span dir="ltr">The cleaned file and QA report arrive by email.</span></li>
+  <li>ادفع مبلغ الباقة بالضبط بـ USDC على شبكة Base عبر بروتوكول x402. <span dir="ltr">Pay the exact tier amount in USDC on Base via x402.</span></li>
+  <li>ارفع ملف CSV أو XLSX (البريد مطلوب لباقة التجربة فقط). <span dir="ltr">Upload your CSV/XLSX file (email required only for the trial tier).</span></li>
+  <li>استلم فوراً في الرد: تقرير التدقيق + الملف النظيف + سجل التغييرات، مع رقم طلب للمتابعة. <span dir="ltr">Receive immediately in the response: audit report + cleaned file + change log, plus an order id for status lookup. No email delivery is promised.</span></li>
 </ol>
 <h2>معاينة مجانية / Free preview</h2>
-<p>الصق CSV هنا لترى أول 10 صفوف منظّفة وملخص جودة (QA) عن الملف كله. المعاينة مجانية،
-تعمل حتى أثناء توقف العرض المدفوع، ولا تُحفظ بياناتك — تُعالج في الذاكرة وتُحذف فوراً.</p>
-<div dir="ltr"><p>Paste CSV to see the first 10 cleaned rows plus QA counts for the whole file.
-The preview is free, works while paid checkout is paused, and your data is not stored —
-it is processed in memory and discarded.</p></div>
+<p>الصق CSV هنا لترى تقرير تدقيق حتى 100 صف وأول 10 صفوف منظّفة. المعاينة مجانية،
+ولا تُحفظ بياناتك — تُعالج في الذاكرة وتُحذف فوراً.</p>
+<div dir="ltr"><p>Paste CSV to see a QA audit report for up to 100 rows plus the first 10 cleaned rows.
+The preview is free and your data is not stored — it is processed in memory and discarded.</p></div>
 <label for="preview-csv">CSV</label>
 <textarea id="preview-csv" dir="ltr" rows="8" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="name,email&#10; alpha ,a@example.com&#10;beta,"></textarea>
 <p><button id="preview-run" type="button">تشغيل المعاينة / Run free preview</button></p>
@@ -106,7 +107,7 @@ it is processed in memory and discarded.</p></div>
       body: JSON.stringify({ csv: box.value })
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (!data.ok) { out.textContent = 'Error: ' + (data.error || 'PREVIEW_FAILED') + '\\n' + (data.message || ''); return; }
-      var lines = [data.message, '', 'QA: ' + JSON.stringify(data.qa), '', data.preview_csv];
+      var lines = [data.message, '', data.audit_report || '', '', data.change_log || '', '', data.preview_csv];
       out.textContent = lines.join('\\n');
     }).catch(function () { out.textContent = 'Preview request failed. Please retry.'; });
   });
@@ -146,26 +147,24 @@ function jsonResponse(data, status) {
   });
 }
 
-// Human checkout. Reuses the existing x402/mock flow rather than inventing
-// a second payment path: while paused (or while payment proof is mock /
-// delivery is not live) it returns an honest 503 and accepts nothing.
-// When the offer is genuinely active and ready, it hands the human the
-// canonical x402 resource + tier terms; settlement still happens only
-// through that audited route, and delivery still goes through the email
-// adapter (MOCK by default, Resend when the founder enables it).
+// Human checkout. While paused/not-ready it returns an honest 503 and
+// accepts nothing. When live it hands the human/agent the canonical x402
+// resource + exact tier terms; settlement happens only through that
+// audited route and delivery is the immediate API/A2A response plus
+// order-status lookup — email (MOCK) is never promised.
 export function handleHumanCheckout({ active = false, readinessError = null, origin = '', tierId = null, emailProvider = 'MOCK', rows = null, trialEligible = null } = {}) {
   const recommended = rows !== null && rows !== undefined
     ? tierForRows(Number(rows), { trialAvailable: trialEligible !== false })
     : null;
-  const tier = tierById(tierId) || recommended || OFFER_TIERS[2];
+  const tier = tierById(tierId) || recommended || OFFER_TIERS[OFFER_TIERS.length - 1];
   const summary = publicOfferSummary({ active, origin });
   if (!active) {
     return jsonResponse({
       ok: false,
       error: 'OFFER_PAUSED',
       offer_status: 'PAUSED',
-      payment_mode: 'MOCK_ONLY',
-      message: 'The ATLAS offer is paused. Do not submit payment; no paid order will be accepted. Payment proof is mock only.',
+      payment_mode: 'PAUSED',
+      message: 'The ATLAS offer is paused. Do not submit payment; no paid order will be accepted.',
       ...(recommended ? { recommended_tier: recommended.id } : {}),
       ...(trialEligible !== null ? { trial_eligible: !!trialEligible } : {}),
       offer: summary,
@@ -177,9 +176,9 @@ export function handleHumanCheckout({ active = false, readinessError = null, ori
       error: 'CHECKOUT_NOT_READY',
       detail: readinessError,
       offer_status: 'PAUSED',
-      payment_mode: 'MOCK_ONLY',
-      email_provider: String(emailProvider || 'MOCK'),
-      message: 'Checkout is not live yet: payment/delivery readiness gates are not satisfied. Do not submit payment.',
+      payment_mode: 'PAUSED',
+      email_delivery: 'NOT_PROMISED',
+      message: 'Checkout is not live yet: payment/storage readiness gates are not satisfied. Do not submit payment.',
       offer: summary,
     }, 503);
   }
@@ -189,14 +188,17 @@ export function handleHumanCheckout({ active = false, readinessError = null, ori
     tier: { id: tier.id, price_usdc: tier.price_usdc, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit },
     ...(recommended ? { recommended_tier: recommended.id } : {}),
     ...(trialEligible !== null ? { trial_eligible: !!trialEligible } : {}),
+    payment_mode: 'X402_LIVE',
     payment: {
       protocol: 'x402',
       resource: origin + '/x402/' + OFFICIAL_OFFER.product_id,
       currency: 'USDC',
       network: 'eip155:8453',
-      instructions: 'Submit client_email and one CSV/XLSX file to the x402 resource with a PAYMENT-SIGNATURE header. Delivery is by email through the configured email provider.',
+      amount_usdc: tier.price_usdc,
+      instructions: 'GET the x402 resource for the tiered 402 challenge, then POST one CSV/XLSX file with a PAYMENT-SIGNATURE header for the exact tier amount. client_email is required for the trial tier (one per customer: email + payer wallet) and optional otherwise. Delivery is immediate in the API response: audit report + cleaned file + change log, plus an order id for status lookup. Email delivery is not promised.',
     },
-    email_provider: String(emailProvider || 'MOCK'),
+    delivery: 'IMMEDIATE_API_RESPONSE',
+    email_delivery: 'NOT_PROMISED',
     offer: summary,
   }, 200);
 }

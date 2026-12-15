@@ -19,6 +19,8 @@ export const BODY_LIMITS = {
   // generous for that while bounding unauthenticated parse work; the row cap
   // itself is enforced in src/human/preview.js.
   preview: 512_000,
+  // ATLAS Verify JSON bodies: at most 100 emails x 254 chars + overhead.
+  verify: 65_536,
 };
 
 export class BodyTooLargeError extends Error {

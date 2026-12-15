@@ -1,0 +1,326 @@
+// ATLAS Verify product definition (CEO decision 2026-12-16): batch
+// email + domain verification and public company enrichment, priced
+// below market per call, paid per call in USDC on Base via x402 v2.
+//
+// This module is the single source of truth for the product id,
+// operation prices, and discovery shapes (OpenAPI x-payment-info,
+// /.well-known/x402 resources, agent-card skill, catalog/commerce
+// entries, MCP payment instructions). The HTTP handler and every
+// discovery surface read from here.
+//
+// Launch gate: defining the product here does NOT launch it. Paid
+// operations run only while the products row for VERIFY_PRODUCT_ID is
+// ACTIVE at the canonical price AND the paid-offer readiness gates
+// pass (same pattern as the data-QA offer). The free preview works
+// regardless and stores nothing.
+
+import { BASE_USDC_CONTRACT, BASE_NETWORK, usdcToBaseUnits } from '../core/money.js';
+import { VERIFY_LIMITS, VERDICT_MEANING } from './engine.js';
+
+export const VERIFY_PRODUCT_ID = 'atlas_verify_v1';
+export const VERIFY_NAME = 'ATLAS Verify';
+export const VERIFY_DESCRIPTION =
+  'Email and domain verification plus public company enrichment for AI agents and humans: syntax, disposable/free/role classification, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source company profile with per-field provenance. No SMTP probe; catch-all is reported unknown; accept means low observed risk, not guaranteed delivery. Pay per call in USDC on Base via x402.';
+// Canonical products-row price (the single-email price). The row must be
+// ACTIVE at exactly this price for paid operations to run.
+export const VERIFY_CANONICAL_PRICE_USDC = 0.002;
+
+export const VERIFY_OPERATIONS = Object.freeze([
+  Object.freeze({
+    id: 'verify_email',
+    path: '/v1/verify/email',
+    method: 'POST',
+    price_usdc: 0.002,
+    price_source: 'X402_VERIFY_EMAIL',
+    paid: true,
+    summary: 'Verify one email: verdict (accept/review/reject), score, reasons, MX/SPF/DMARC evidence',
+    request_example: { email: 'jane@acme.com' },
+    input_schema: {
+      type: 'object', required: ['email'], additionalProperties: false,
+      properties: { email: { type: 'string', format: 'email', maxLength: 254 } },
+    },
+  }),
+  Object.freeze({
+    id: 'verify_emails_batch',
+    path: '/v1/verify/emails',
+    method: 'POST',
+    price_usdc: 0.04,
+    price_source: 'X402_VERIFY_EMAILS_BATCH',
+    paid: true,
+    summary: 'Verify up to 100 emails in one call (domains deduplicated; summary counts included)',
+    request_example: { emails: ['jane@acme.com', 'info@acme.com', 'x@mailinator.com'] },
+    input_schema: {
+      type: 'object', required: ['emails'], additionalProperties: false,
+      properties: {
+        emails: {
+          type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.batch_max_emails,
+          items: { type: 'string', maxLength: 254 },
+        },
+      },
+    },
+  }),
+  Object.freeze({
+    id: 'verify_domain',
+    path: '/v1/verify/domain',
+    method: 'POST',
+    price_usdc: 0.002,
+    price_source: 'X402_VERIFY_DOMAIN',
+    paid: true,
+    summary: 'Domain mail-auth profile: MX, SPF, DMARC, A/AAAA, RDAP registration age/registrar, risk flags',
+    request_example: { domain: 'acme.com' },
+    input_schema: {
+      type: 'object', required: ['domain'], additionalProperties: false,
+      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'] } },
+    },
+  }),
+  Object.freeze({
+    id: 'enrich_company',
+    path: '/v1/enrich/company',
+    method: 'POST',
+    price_usdc: 0.01,
+    price_source: 'X402_ENRICH_COMPANY',
+    paid: true,
+    summary: 'Public-source company profile for a domain (homepage + DNS + RDAP) with per-field provenance and honest nulls',
+    request_example: { domain: 'acme.com' },
+    input_schema: {
+      type: 'object', required: ['domain'], additionalProperties: false,
+      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'] } },
+    },
+  }),
+]);
+
+export const VERIFY_PREVIEW = Object.freeze({
+  id: 'preview',
+  path: '/v1/preview',
+  method: 'POST',
+  price_usdc: 0,
+  paid: false,
+  summary: 'Free preview: up to 10 emails or 1 domain, truncated evidence (verdict/score/reasons), nothing stored, rate-limited',
+  request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
+});
+
+export function verifyOperationById(id) {
+  return VERIFY_OPERATIONS.find((op) => op.id === String(id || '')) || null;
+}
+export function verifyOperationByPath(pathname) {
+  return VERIFY_OPERATIONS.find((op) => op.path === pathname) || null;
+}
+export function verifyAccepts(origin, operation, wallet) {
+  return [{
+    scheme: 'exact',
+    network: BASE_NETWORK,
+    amount: String(usdcToBaseUnits(operation.price_usdc)),
+    asset: BASE_USDC_CONTRACT,
+    payTo: wallet,
+    maxTimeoutSeconds: 300,
+    extra: {
+      name: 'USDC', version: '2',
+      product_id: VERIFY_PRODUCT_ID,
+      operation_id: operation.id,
+      price_usdc: operation.price_usdc,
+    },
+  }];
+}
+
+// x402 v2 challenge for one operation, same shape as the data-QA
+// resource challenge (src/autonomy/p1.js x402Requirements).
+export function verifyRequirements(origin, operation, wallet) {
+  return {
+    x402Version: 2,
+    error: 'PAYMENT-SIGNATURE header is required',
+    resource: {
+      url: origin + operation.path,
+      description: 'ATLAS Verify ' + operation.id + ': ' + operation.summary
+        + '. Price ' + operation.price_usdc + ' USDC per call on Base. '
+        + 'POST JSON ' + JSON.stringify(operation.request_example)
+        + ' with a PAYMENT-SIGNATURE for the exact amount. Malformed input is refused before settlement and never charged.',
+      mimeType: 'application/json',
+      serviceName: 'ATLAS Verify',
+      tags: ['email-verification', 'domain-verification', 'company-enrichment', 'ai-agent'],
+    },
+    accepts: verifyAccepts(origin, operation, wallet),
+    extensions: {},
+  };
+}
+
+export function verifyPaymentInfo(origin, operation, wallet) {
+  return {
+    protocol: 'x402',
+    version: 2,
+    network: BASE_NETWORK,
+    asset: BASE_USDC_CONTRACT,
+    payTo: wallet,
+    currency: 'USDC',
+    product_id: VERIFY_PRODUCT_ID,
+    operation_id: operation.id,
+    price_usdc: operation.price_usdc,
+    amount_base_units: String(usdcToBaseUnits(operation.price_usdc)),
+    accepts: verifyAccepts(origin, operation, wallet),
+    instructions: 'POST ' + origin + operation.path + ' with JSON body '
+      + JSON.stringify(operation.request_example)
+      + ' and header PAYMENT-SIGNATURE (base64 x402 v2 payment payload) for exactly '
+      + operation.price_usdc + ' USDC. GET the same URL returns the 402 challenge. '
+      + 'Malformed input is refused before settlement; you are never charged for it.',
+  };
+}
+
+export function publicVerifySummary({ active = false, origin = '' } = {}) {
+  return {
+    product_id: VERIFY_PRODUCT_ID,
+    name: VERIFY_NAME,
+    description: VERIFY_DESCRIPTION,
+    offer_status: active ? 'ACTIVE' : 'PAUSED',
+    payment_mode: active ? 'X402_LIVE' : 'PAUSED',
+    currency: 'USDC',
+    network: BASE_NETWORK,
+    preview: {
+      path: VERIFY_PREVIEW.path,
+      price_usdc: 0,
+      max_emails: VERIFY_LIMITS.preview_max_emails,
+      note: 'Truncated evidence, nothing stored, rate-limited. Works while paid operations are paused.',
+      ...(origin ? { endpoint: origin + VERIFY_PREVIEW.path } : {}),
+    },
+    operations: VERIFY_OPERATIONS.map((op) => ({
+      id: op.id,
+      method: op.method,
+      path: op.path,
+      price_usdc: op.price_usdc,
+      summary: op.summary,
+      request_example: op.request_example,
+      ...(origin ? { endpoint: origin + op.path } : {}),
+    })),
+    limits: {
+      batch_max_emails: VERIFY_LIMITS.batch_max_emails,
+      batch_max_unique_domains_resolved: VERIFY_LIMITS.batch_max_unique_domains,
+      note: 'Batch addresses beyond the unique-domain resolution cap return review/domain_resolution_limit rather than a guessed verdict.',
+    },
+    honesty: {
+      smtp_probe: 'not_performed',
+      catch_all: 'unknown',
+      verdict_meaning: VERDICT_MEANING,
+      upstream_failure: 'review/unknown, never reject',
+      malformed_input: 'refused before settlement, never charged',
+      storage: 'Inputs are not stored. Only the settlement (tx hash, operation, amount, payer wallet) is recorded in the order ledger.',
+    },
+    ...(active
+      ? { message: 'ATLAS Verify is live. Pay the exact per-operation amount via x402; delivery is the immediate API response.' }
+      : { message: 'ATLAS Verify paid operations are paused. Do not submit payment. The free preview still works.' }),
+  };
+}
+
+// MCP paid tools cannot settle x402 inside MCP, so — consistent with the
+// commerce_manifest pattern — they return payment instructions and the
+// exact challenge an agent needs to call the HTTP endpoint. They never
+// execute the paid operation for free.
+export function verifyMcpPaymentInstructions(origin, operation, { active = false, wallet = '' } = {}) {
+  if (!active) {
+    return {
+      ok: false,
+      error: 'VERIFY_NOT_ACTIVE',
+      product_id: VERIFY_PRODUCT_ID,
+      operation_id: operation.id,
+      do_not_pay: true,
+      message: 'ATLAS Verify paid operations are paused; do not submit payment. The free preview at '
+        + origin + VERIFY_PREVIEW.path + ' (up to ' + VERIFY_LIMITS.preview_max_emails
+        + ' emails or 1 domain, truncated evidence) still works.',
+      preview_endpoint: origin + VERIFY_PREVIEW.path,
+    };
+  }
+  return {
+    ok: true,
+    payment_required: true,
+    product_id: VERIFY_PRODUCT_ID,
+    operation_id: operation.id,
+    price_usdc: operation.price_usdc,
+    endpoint: origin + operation.path,
+    method: 'POST',
+    request_example: operation.request_example,
+    payment: verifyPaymentInfo(origin, operation, wallet),
+    challenge: verifyRequirements(origin, operation, wallet),
+    note: 'MCP does not settle payment. Call the HTTP endpoint with a PAYMENT-SIGNATURE for the exact amount; the result is delivered in that API response. Malformed input is refused before settlement and never charged.',
+  };
+}
+
+export function verifyAgentSkill(origin) {
+  return {
+    id: 'verify_enrich',
+    name: 'ATLAS Verify: email/domain verification + company enrichment',
+    description: 'Verify emails/domains and enrich companies from public sources. '
+      + 'Free preview POST ' + origin + VERIFY_PREVIEW.path + ' (up to '
+      + VERIFY_LIMITS.preview_max_emails + ' emails or 1 domain, truncated evidence, nothing stored). '
+      + VERIFY_OPERATIONS.map((op) => op.id + ' ' + op.price_usdc + ' USDC POST ' + origin + op.path).join('; ')
+      + '. Pay per call in USDC on Base via x402. No SMTP probe; catch-all unknown; accept = low observed risk, not guaranteed delivery.',
+    tags: ['email-verification', 'domain-verification', 'company-enrichment', 'data-quality', 'ai-agents', 'machine-readable'],
+    examples: [
+      'Preview-verify these 5 emails free and show verdicts.',
+      'Batch-verify 100 emails via x402 (0.04 USDC) and return accept/review/reject counts.',
+      'Enrich acme.com: public company profile with provenance (0.01 USDC).',
+    ],
+    inputModes: ['application/json'],
+    outputModes: ['application/json'],
+  };
+}
+
+// OpenAPI path items for the verify surface (preview + paid operations).
+export function verifyOpenApiPaths(origin, wallet) {
+  const paths = {};
+  paths[VERIFY_PREVIEW.path] = {
+    post: {
+      summary: VERIFY_PREVIEW.summary,
+      operationId: 'atlas_verify_preview',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                emails: { type: 'array', maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string' } },
+                domain: { type: 'string' },
+              },
+            },
+            example: VERIFY_PREVIEW.request_example,
+          },
+        },
+      },
+      responses: {
+        200: { description: 'Truncated verdicts (verdict/score/reasons); nothing stored' },
+        400: { description: 'Malformed preview input' },
+        429: { description: 'Rate limited' },
+      },
+    },
+  };
+  for (const op of VERIFY_OPERATIONS) {
+    paths[op.path] = {
+      get: {
+        summary: 'Get the x402 payment challenge for ' + op.id + ' (' + op.price_usdc + ' USDC)',
+        operationId: 'atlas_' + op.id + '_challenge',
+        'x-payment-info': verifyPaymentInfo(origin, op, wallet),
+        responses: { 402: { description: 'Payment Required: accepts lists the exact amount' } },
+      },
+      post: {
+        summary: op.summary + ' — ' + op.price_usdc + ' USDC per call via x402',
+        operationId: 'atlas_' + op.id,
+        'x-payment-info': verifyPaymentInfo(origin, op, wallet),
+        parameters: [
+          { name: 'PAYMENT-SIGNATURE', in: 'header', required: true, schema: { type: 'string' }, description: 'Base64 x402 v2 payment payload for exactly ' + op.price_usdc + ' USDC' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: op.input_schema, example: op.request_example },
+          },
+        },
+        responses: {
+          200: { description: 'Delivered in this response (verdict/profile + evidence). Inputs are not stored.' },
+          202: { description: 'Payment settled but delivery needs reconciliation; do not pay again' },
+          400: { description: 'Malformed input, refused before settlement — never charged' },
+          402: { description: 'Payment Required / not verified / amount mismatch' },
+          409: { description: 'Payment nonce already used' },
+          429: { description: 'Rate limited' },
+        },
+      },
+    };
+  }
+  return paths;
+}

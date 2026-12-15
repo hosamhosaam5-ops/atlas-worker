@@ -31,6 +31,16 @@ const INTENT_PHRASES = [
   'usdc', 'x402 payment', 'subscription',
 ];
 
+// Classify a signal at scan-insert time so intent is populated in the
+// row, not re-derived later. Explicit phrases only; otherwise UNKNOWN
+// (never counted as pay/trial intent).
+export function classifyIntent(summary) {
+  const text = String(summary || '').toLowerCase();
+  if (!text) return 'UNKNOWN';
+  if (text.includes('trial')) return 'TRIAL';
+  return INTENT_PHRASES.some((phrase) => text.includes(phrase)) ? 'PAY' : 'UNKNOWN';
+}
+
 export function hasPayOrTrialIntent(signal) {
   const intent = String(signal?.intent || '').trim().toUpperCase();
   if (intent === 'PAY' || intent === 'TRIAL' || intent === 'PAY_OR_TRIAL') return true;
@@ -54,9 +64,12 @@ export async function ensureDemandWindowSchema(db) {
   } catch { /* column already present, or demand_signals not created yet */ }
 }
 
-// Founder tooling only (no public route calls this). Records the window
-// start once discovery is actually live; refuses to move an existing start.
-export async function startDemandWindow(db, { startedAt, note = null } = {}) {
+// Founder tooling only (founder-gated MCP start_demand_window; no public
+// route). The window may start ONLY when discovery is live — callers pass
+// discoveryLive from the launch gates and this refuses otherwise, so the
+// 14-day clock can never start against a paused/invisible offer.
+export async function startDemandWindow(db, { startedAt, note = null, discoveryLive = true } = {}) {
+  if (!discoveryLive) throw new Error('DISCOVERY_NOT_LIVE');
   await ensureDemandWindowSchema(db);
   const start = startedAt ? new Date(startedAt) : new Date();
   if (Number.isNaN(start.getTime())) throw new Error('INVALID_WINDOW_START');

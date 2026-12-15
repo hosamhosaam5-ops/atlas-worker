@@ -163,17 +163,15 @@ async function paidClean(request, url, env, facilitatorFetch) {
   });
 }
 
-// Clean v1 retirement switch (development wave 2026-12-15). Default OFF =
-// current truth: this separately deployed worker still serves its preview
-// and paid clean routes. The founder flips it by setting the Worker var
-// CLEAN_V1_RETIRED="true" (wrangler.clean-v1.toml [vars] or the Cloudflare
-// dashboard) and redeploying THIS worker — see STATUS.md for the exact
-// step. When on, every clean-v1 surface returns 410 pointing at the one
-// official offer; /health stays 200 and reports retired:true so monitoring
-// tells the truth instead of looking like an outage. No silent break: the
-// flip is explicit, reversible (set back to "false" + redeploy), and the
-// 410 body says where the official offer lives. (Not exported: workerd
-// treats named exports of a Worker entry as handlers.)
+// Clean v1 retirement switch. CEO launch 2026-12-16: wrangler.clean-v1.toml
+// sets CLEAN_V1_RETIRED="true"; deploying that config retires this worker
+// so only the one official offer (trial/agent/standard on the main
+// Worker) is purchasable. Every clean-v1 surface then returns 410
+// pointing at the official offer; /health stays 200 and reports
+// retired:true so monitoring tells the truth instead of looking like an
+// outage. Reversible only by setting "false" + redeploying THIS worker.
+// (Not exported: workerd treats named exports of a Worker entry as
+// handlers.)
 function isCleanV1Retired(env = {}) {
   return String(env?.CLEAN_V1_RETIRED ?? '').trim().toLowerCase() === 'true';
 }
@@ -191,9 +189,10 @@ export function createCleanV1Worker({ facilitatorFetch = (...args) => fetch(...a
         if (isCleanV1Retired(env) && (url.pathname === '/x402/clean_v1/preview' || url.pathname === '/x402/clean_v1')) {
           return json({
             code: 'CLEAN_V1_RETIRED',
-            message: 'The Clean v1 worker is retired. The one official ATLAS offer (currently PAUSED — do not submit payment) is at ' + CLEAN_V1_OFFICIAL_OFFER_URL,
+            message: 'The Clean v1 worker is retired. The one official ATLAS offer is live at ' + CLEAN_V1_OFFICIAL_OFFER_URL + ' — deterministic pre-import QA: free preview (QA up to 100 rows, cleaned output truncated to 10 rows), trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows, paid via x402 in USDC on Base.',
             official_offer: CLEAN_V1_OFFICIAL_OFFER_URL,
-            offer_status: 'PAUSED',
+            x402_resource: 'https://atlas-worker.hosamhosaam5.workers.dev/x402/atlas_ai_data_qa_v1',
+            offer_status: 'ACTIVE',
           }, 410);
         }
         if (url.pathname === '/x402/clean_v1/preview' && (request.method === 'GET' || request.method === 'POST')) {

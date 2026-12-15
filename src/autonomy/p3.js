@@ -1,6 +1,7 @@
 // P3: agent commerce trust and verified reputation. Read-heavy, additive, zero outbound spend.
 import { ATLAS_PAY_TO_WALLET as WALLET, BASE_USDC_CONTRACT as USDC, BASE_NETWORK as NETWORK } from '../core/money.js';
 import { OFFER_PRODUCT_ID, STANDARD_TIER, publicOfferSummary } from '../core/offer.js';
+import { VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, VERIFY_PREVIEW, publicVerifySummary } from '../verify/catalog.js';
 
 async function ensureP3Schema(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS commerce_sessions (
@@ -19,15 +20,29 @@ async function ensureP3Schema(db) {
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_commerce_sessions_agent ON commerce_sessions(agent_id,updated_at)').run();
 }
 
-export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_usdc = STANDARD_TIER.price_usdc, wallet = WALLET } = {}) {
+export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_usdc = STANDARD_TIER.price_usdc, wallet = WALLET, qaActive = true, verifyActive = false } = {}) {
   return {
     schema_version: 'atlas.commerce.v1',
     provider: 'ATLAS',
     audience: 'AI agents and agent systems',
     product_id,
-    pricing: { mode: 'FOUNDER_QUOTE', indicative_usdc: Number(price_usdc), tiers: publicOfferSummary({ active: true, origin }).tiers },
-    offer: publicOfferSummary({ active: true, origin }),
-    lifecycle: ['DISCOVER', 'QUOTE', 'PAY', 'VERIFY', 'EXECUTE', 'DELIVER', 'REPUTATION', 'REPEAT'],
+    pricing: qaActive ? { mode: 'FIXED_TIERS', currency: 'USDC', network: NETWORK, tiers: publicOfferSummary({ active: true, origin }).tiers } : null,
+    offer: publicOfferSummary({ active: qaActive, origin }),
+    verify: {
+      ...publicVerifySummary({ active: verifyActive, origin }),
+      ...(verifyActive ? {
+        pricing: {
+          mode: 'FIXED_PER_OPERATION', currency: 'USDC', network: NETWORK,
+          operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
+        },
+        preview_endpoint: origin + VERIFY_PREVIEW.path,
+        delivery: 'Immediate API response (verdict/profile + evidence). Inputs are not stored; only the settlement is recorded.',
+      } : {}),
+    },
+    lifecycle: ['DISCOVER', 'PREVIEW', 'PAY', 'VERIFY', 'EXECUTE', 'DELIVER', 'REPUTATION', 'REPEAT'],
+    delivery: 'Immediate API/A2A response (audit report + cleaned file + change log) plus order-status lookup; email delivery is not promised.',
+    order_endpoint: origin + '/x402/' + encodeURIComponent(product_id),
+    preview_endpoint: origin + '/preview',
     protocols: {
       mcp: origin + '/mcp',
       a2a: origin + '/a2a',
@@ -37,8 +52,9 @@ export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_
       network: NETWORK,
       asset: USDC,
       payTo: String(wallet || WALLET),
-      settlement: 'BASE_RPC_INBOUND',
-      x402_settlement: 'IMPLEMENTED_UNVERIFIED'
+      settlement: 'X402_FACILITATOR',
+      verification: 'BASE_RPC_RECEIPT_WITH_CONFIRMATION_DEPTH',
+      x402_settlement: 'LIVE_WHEN_OFFER_ACTIVE'
     },
     safety: { outbound_spend_usdc: 0, external_outreach: 'FOUNDER_CONTROLLED', automatic_payouts: false }
   };

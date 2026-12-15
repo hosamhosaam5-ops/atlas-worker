@@ -16,7 +16,9 @@ import { ensureCommercialSchema, listProducts, upsertProduct, createQuote, reque
 // It is a test-only harness and must not be reachable from production
 // routes or MCP tools; tests import it directly.
 // @ts-ignore
-import { processOrder, extractCSV, extractXLSX, markSettlementReview } from './orders/intake.js';
+import { processOrder, extractCSV, extractXLSX, markSettlementReview, recoverPendingX402Orders } from './orders/intake.js';
+// @ts-ignore
+import { getFileStorage } from './orders/storage.js';
 import { recoverStaleX402Payments } from './orders/x402-recovery.js';
 import { recordX402SettlementReviewAlert } from './orders/x402-recovery-alert.js';
 // @ts-ignore
@@ -68,13 +70,20 @@ import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited
 // @ts-ignore
 import { runRetention } from './crons/retention.js';
 // @ts-ignore
-import { OFFER_PRODUCT_ID, STANDARD_TIER, publicOfferSummary, trialAlreadyUsed } from './core/offer.js';
+import { OFFER_PRODUCT_ID, PAID_TIERS, STANDARD_TIER, publicOfferSummary, trialAlreadyUsed, claimTrial, releaseTrialClaim, attachTrialClaimOrder, paidTierByBaseUnits, tierById } from './core/offer.js';
 // @ts-ignore
 import { renderLandingPage, renderSupportPage, handleHumanCheckout, htmlResponse } from './human/pages.js';
 // @ts-ignore
 import { handleFreePreview } from './human/preview.js';
 // @ts-ignore
-import { getDemandStatus } from './autonomy/demand-status.js';
+import { getDemandStatus, startDemandWindow } from './autonomy/demand-status.js';
+// ATLAS Verify (2026-12-16): email/domain verification + company enrichment.
+// @ts-ignore
+import { VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById, verifyOperationByPath, publicVerifySummary, verifyMcpPaymentInstructions, verifyOpenApiPaths } from './verify/catalog.js';
+// @ts-ignore
+import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from './verify/handler.js';
+// @ts-ignore
+import { validateVerifyInput } from './verify/engine.js';
 
 interface Env {
   DB: D1Database;
@@ -152,10 +161,26 @@ async function atlasOfferIsActive(db: D1Database, env: any, requestUrl: string):
 }
 function pausedAgentCard(origin: string) {
   const card: any = agentCard(origin);
-  card.description = "ATLAS is operational, but its paid data-QA offer is paused. No paid order should be submitted.";
+  card.description = "ATLAS is operational, but its paid offers are paused. No paid order should be submitted. Free previews still work: POST " + origin + "/preview (data QA) and POST " + origin + VERIFY_PREVIEW.path + " (ATLAS Verify, up to 10 emails or 1 domain).";
   card.skills = [];
   card.capabilities = { streaming: false, pushNotifications: false, extensions: [] };
   card.offer = publicOfferSummary({ active: false, origin });
+  card.verify = publicVerifySummary({ active: false, origin });
+  return card;
+}
+// Compose the agent card from the two independent product gates: a skill
+// is advertised only while its product is actually ACTIVE.
+async function atlasAgentCard(db: D1Database, env: any, requestUrl: string, origin: string) {
+  const qaActive = await atlasOfferIsActive(db, env, requestUrl);
+  const verifyActive = await atlasVerifyIsActive(db, env, requestUrl);
+  if (!qaActive && !verifyActive) return pausedAgentCard(origin);
+  const card: any = agentCard(origin, { verifyActive });
+  if (!qaActive) {
+    card.skills = card.skills.filter((skill: any) => skill.id !== "data_qa");
+    card.description = "ATLAS Verify is live: email/domain verification + public company enrichment, free preview and per-call x402 pricing (0.002-0.04 USDC). The paid data-QA offer is paused; do not submit payment for it.";
+    card.offer = publicOfferSummary({ active: false, origin });
+  }
+  if (!verifyActive) card.verify = publicVerifySummary({ active: false, origin });
   return card;
 }
 
@@ -228,17 +253,33 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
    else if(name==="trust_snapshot"){out=await trustSnapshot(env.DB);}
    else if(name==="commerce_manifest"){
     const manifestOrigin=new URL(request.url).origin;
-    if(!await atlasOfferIsActive(env.DB,env,request.url)){
-     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin:manifestOrigin}),protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
+    const qaActive=await atlasOfferIsActive(env.DB,env,request.url);
+    const verifyActive=await atlasVerifyIsActive(env.DB,env,request.url);
+    if(!qaActive&&!verifyActive){
+     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin:manifestOrigin}),verify:publicVerifySummary({active:false,origin:manifestOrigin}),protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
     }else out=commerceManifest(manifestOrigin,{
      ...normalizeActiveCommerceManifestRequest(args),
-     wallet:env.ATLAS_WALLET_ADDRESS
+     wallet:env.ATLAS_WALLET_ADDRESS,qaActive,verifyActive
     });
+   }
+   else if(name==="verify_email"||name==="verify_emails_batch"||name==="verify_domain"||name==="enrich_company"){
+    // Paid ATLAS Verify tools: MCP returns payment instructions + the
+    // exact x402 challenge; execution happens on the paid HTTP endpoint.
+    const operation=verifyOperationById(name);
+    const validation=validateVerifyInput(name,args);
+    if(!validation.ok)out={ok:false,...validation,charged:false};
+    else{
+     const verifyOrigin=new URL(request.url).origin;
+     const verifyActive=await atlasVerifyIsActive(env.DB,env,request.url);
+     out=verifyMcpPaymentInstructions(verifyOrigin,operation,{active:verifyActive,wallet:String(env.ATLAS_WALLET_ADDRESS||"")});
+    }
    }
    else if(name==="commerce_snapshot"){out=await commerceSnapshot(env.DB);}
    else if(name==="create_commerce_session"){out=await createCommerceSession(env.DB,args);}
    else if(name==="advance_commerce_session"){out=await advanceCommerceSession(env.DB,args);}
    else if(name==="execute_ceo"){const secret=env.CHATGPT_BRIDGE_SECRET;if(!secret)throw new Error("CHATGPT_BRIDGE_NOT_CONFIGURED");const r2=new Request(new URL("/bridge/chatgpt",request.url),{method:"POST",headers:{"content-type":"application/json","x-atlas-bridge-key":secret},body:JSON.stringify({operation:"execute_ceo",founder_message:args.founder_message,message_id:Number(args.message_id)})});const rr=await handleChatGptBridge(r2,env);const body:any=await rr.json();if(!rr.ok)throw new Error(String(body?.status||"EXECUTE_CEO_FAILED"));out=body;}
+   else if(name==="get_demand_status"){const active=await atlasOfferIsActive(env.DB,env,request.url);out=await getDemandStatus(env.DB,{env:env as any,offerActive:active});}
+   else if(name==="start_demand_window"){const active=await atlasOfferIsActive(env.DB,env,request.url);if(!active)throw new Error("DISCOVERY_NOT_LIVE");const started=await startDemandWindow(env.DB,{note:typeof args.note==="string"?args.note.slice(0,500):"started via founder-gated MCP; discovery live",discoveryLive:true});out={ok:true,started_at:started.started_at,demand:await getDemandStatus(env.DB,{env:env as any,offerActive:true})};}
    else if(name==="browser_control"){assertFounderIdentity(ctx,env);out=await handleBrowserControl(env,args);}
    else return result({error:{code:-32602,message:"Unknown tool"}});
   }catch(err:any){return result({result:{isError:true,content:[{type:"text",text:String(err?.message||err).slice(0,2000)}]}});}
@@ -294,6 +335,20 @@ export default {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return handleFreePreview(request, bytes, { active, origin });
     }
+    // ATLAS Verify free preview: POST /v1/preview, up to 10 emails or 1
+    // domain, truncated evidence, no storage (handler has no DB access),
+    // works while paid operations are paused.
+    if (pathname === VERIFY_PREVIEW.path) {
+      return handleVerifyPreview(request, { origin });
+    }
+    // ATLAS Verify paid operations: GET/HEAD returns the per-operation
+    // x402 challenge; POST validates input before settlement (malformed
+    // is never charged), settles via the shared facilitator flow, and
+    // delivers synchronously. Gated by the atlas_verify_v1 product row.
+    const verifyOperation = verifyOperationByPath(pathname);
+    if (verifyOperation) {
+      return handleVerifyPaid(request, env as any, verifyOperation, { origin });
+    }
     if (pathname === "/support" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return htmlResponse(renderSupportPage({ active }));
@@ -330,51 +385,126 @@ export default {
       return json(await getDemandStatus(env.DB, { env: env as any, offerActive: active }));
     }
     if (pathname === "/.well-known/agent-card.json") {
-      const active = await atlasOfferIsActive(env.DB, env, request.url);
-      return new Response(JSON.stringify(active ? agentCard(origin) : pausedAgentCard(origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
+      return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
     }
     if (pathname === "/catalog.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], offer:publicOfferSummary({active:false,origin}), message:"No paid offers are currently available. Do not submit payment." },200);
+      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], offer:publicOfferSummary({active:false,origin}), verify:publicVerifySummary({active:false,origin}), message:"No paid offers are currently available. Do not submit payment. Free previews: POST " + origin + "/preview and POST " + origin + VERIFY_PREVIEW.path + "." },200);
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"catalog.json");
       return new Response(a?.content||"{}",{headers:{"content-type":"application/json","cache-control":"no-store"}});
     }
     // Agent-native x402 discovery: Agent402 crawls the origin-level manifest
     // before probing paid routes. Keep this public and free; it contains no secrets.
     if (pathname === "/.well-known/x402" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ version:1, resources:[], offer_status:"PAUSED", offer:publicOfferSummary({active:false,origin}), instructions:"No paid ATLAS resource is currently available. Do not submit payment." },200);
+      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
+      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      if (!qaActive && !verifyActive) return json({ version:1, resources:[], offer_status:"PAUSED", offer:publicOfferSummary({active:false,origin}), verify:publicVerifySummary({active:false,origin}), instructions:"No paid ATLAS resource is currently available. Do not submit payment. Free previews: POST " + origin + "/preview and POST " + origin + VERIFY_PREVIEW.path + "." },200);
       return json({
         version: 1,
-        resources: [origin + "/x402/" + OFFER_PRODUCT_ID],
-        instructions: "ATLAS Data Cleaning & QA. Pay " + STANDARD_TIER.price_usdc + " USDC on Base via x402 v2, then submit client_email and one CSV/XLSX file to the resource endpoint."
+        resources: [
+          ...(qaActive ? [
+            origin + "/x402/" + OFFER_PRODUCT_ID,
+            ...PAID_TIERS.map((tier:any) => origin + "/x402/" + OFFER_PRODUCT_ID + "?tier=" + tier.id),
+          ] : []),
+          ...(verifyActive ? VERIFY_OPERATIONS.map((op:any) => origin + op.path) : []),
+        ],
+        offer: publicOfferSummary({ active: qaActive, origin }),
+        verify: publicVerifySummary({ active: verifyActive, origin }),
+        instructions: [
+          qaActive ? "ATLAS deterministic pre-import QA (audit report + cleaned file + change log, delivered in the API/A2A response; email not promised). GET the resource for the tiered x402 v2 challenge on Base: trial 0.01 USDC/200 rows once per customer (email + payer wallet), agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows. POST one CSV/XLSX file with PAYMENT-SIGNATURE for the exact tier amount; client_email required for trial only. Free preview: POST " + origin + "/preview (QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored)." : "ATLAS data-QA paid offer is paused; do not submit payment for it.",
+          verifyActive ? "ATLAS Verify: email/domain verification + public company enrichment. GET each operation URL for its x402 v2 challenge on Base, POST JSON with PAYMENT-SIGNATURE for the exact amount: " + VERIFY_OPERATIONS.map((op:any) => op.id + " " + op.price_usdc + " USDC POST " + origin + op.path + " " + JSON.stringify(op.request_example)).join("; ") + ". Malformed input is refused before settlement and never charged; inputs are not stored. Free preview: POST " + origin + VERIFY_PREVIEW.path + " (up to 10 emails or 1 domain, truncated evidence)." : "ATLAS Verify paid operations are paused; do not submit payment for them. Free preview: POST " + origin + VERIFY_PREVIEW.path + ".",
+        ].join(" ")
       });
     }
     if (pathname === "/openapi.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({ openapi:"3.1.0", info:{title:"ATLAS API",version:"1.0.0",description:"Paid data-QA offer is paused; no paid endpoint is available."}, servers:[{url:origin}], paths:{} },200);
+      const contact = { name: "ATLAS support", url: "https://github.com/hosamhosaam5-ops/atlas-worker/issues" };
+      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
+      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      if (!qaActive && !verifyActive) return json({ openapi:"3.1.0", info:{title:"ATLAS API",version:"1.0.0",description:"Paid ATLAS offers are paused; no paid endpoint is available. Do not submit payment. Free previews: POST " + origin + "/preview (data QA) and POST " + origin + VERIFY_PREVIEW.path + " (ATLAS Verify, up to 10 emails or 1 domain, truncated evidence).",contact}, servers:[{url:origin}], paths:{} },200);
+      const wallet = String(env.ATLAS_WALLET_ADDRESS || "");
+      const accepts = PAID_TIERS.map((tier:any) => ({
+        scheme: "exact", network: "eip155:8453",
+        amount: String(Math.round(tier.price_usdc * 1e6)),
+        asset: BASE_USDC_CONTRACT, payTo: wallet, maxTimeoutSeconds: 300,
+        extra: { name: "USDC", version: "2", tier_id: tier.id, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit },
+      }));
+      const paymentInfo = {
+        protocol: "x402", version: 2, network: "eip155:8453", asset: BASE_USDC_CONTRACT, payTo: wallet,
+        currency: "USDC",
+        tiers: PAID_TIERS.map((tier:any) => ({ id: tier.id, price_usdc: tier.price_usdc, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit })),
+        accepts,
+      };
       return json({
         openapi: "3.1.0",
         info: {
-          title: "ATLAS AI Agent Data QA & Transformation API",
+          title: verifyActive && qaActive ? "ATLAS API: Pre-Import Data QA + Verify" : verifyActive ? "ATLAS Verify API" : "ATLAS Pre-Import Data QA API",
           version: "1.0.0",
-          description: "Machine-ready CSV/XLSX data cleaning and QA for AI agents. Payment is required through x402 v2 on the paid resource route."
+          description: [
+            qaActive ? "Deterministic pre-import QA for humans and AI agents: audit report + cleaned CSV/XLSX + change log, delivered immediately in the API/A2A response (email delivery is not promised). Free preview QA up to 100 rows with cleaned output truncated to 10 rows. Paid tiers via x402 v2 in USDC on Base: trial 0.01/200 rows once per customer (email + payer wallet), agent 1/1,000 rows, standard 15/5,000 rows." : "Paid pre-import QA offer is paused; do not submit payment for it.",
+            verifyActive ? "ATLAS Verify: email/domain verification + public company enrichment, pay per call via x402 v2 in USDC on Base (verify_email 0.002, verify_emails_batch up to 100 emails 0.04, verify_domain 0.002, enrich_company 0.01). Free preview POST /v1/preview (up to 10 emails or 1 domain, truncated evidence, nothing stored). No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery. Malformed input is refused before settlement and never charged." : "ATLAS Verify paid operations are paused; do not submit payment for them. Free preview POST /v1/preview still works.",
+          ].join(" "),
+          contact,
         },
         servers: [{ url: origin }],
         paths: {
+          ...(qaActive ? {
+          "/preview": {
+            post: {
+              summary: "Free preview: QA audit up to 100 rows, cleaned output truncated to 10 rows, nothing stored",
+              requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["csv"], properties: { csv: { type: "string" } } } }, "text/csv": { schema: { type: "string" } } } },
+              responses: { "200": { description: "Audit report, change log, and truncated cleaned rows" }, "413": { description: "More than 100 rows; use a paid tier" }, "429": { description: "Rate limited" } }
+            }
+          },
           "/x402/atlas_ai_data_qa_v1": {
             get: {
-              summary: "Get x402 payment requirements",
+              summary: "Get tiered x402 payment requirements (402 challenge). Optional ?tier=trial|agent|standard narrows accepts.",
+              "x-payment-info": paymentInfo,
+              parameters: [{ name: "tier", in: "query", required: false, schema: { type: "string", enum: ["trial", "agent", "standard"] } }],
+              responses: { "402": { description: "Payment Required: accepts lists trial/agent/standard amounts" } }
+            },
+            head: {
+              summary: "Same 402 challenge as GET, without a body",
+              "x-payment-info": paymentInfo,
               responses: { "402": { description: "Payment Required" } }
             },
             post: {
-              summary: "Submit a dataset for paid QA and transformation",
-              requestBody: { required: true, content: { "multipart/form-data": { schema: { type: "object", required: ["client_email", "file_upload"], properties: { client_email: { type: "string", format: "email" }, file_upload: { type: "string", format: "binary" } } } } } },
-              responses: { "200": { description: "Dataset processed and delivered" }, "402": { description: "Payment Required" } }
+              summary: "Submit a dataset for paid pre-import QA; delivery is this response (audit report + cleaned file + change log)",
+              "x-payment-info": paymentInfo,
+              parameters: [
+                { name: "PAYMENT-SIGNATURE", in: "header", required: true, schema: { type: "string" }, description: "Base64 x402 v2 payment payload for the exact tier amount" },
+              ],
+              requestBody: { required: true, content: {
+                "multipart/form-data": { schema: { type: "object", required: ["file_upload"], properties: { client_email: { type: "string", format: "email", description: "Required for trial tier only" }, file_upload: { type: "string", format: "binary" } } } },
+                "application/json": { schema: { type: "object", required: ["file_name", "file_base64"], properties: { client_email: { type: "string", format: "email" }, file_name: { type: "string" }, file_base64: { type: "string", format: "byte" } } } },
+              } },
+              responses: {
+                "200": { description: "Delivered: order with audit_report, change_log, artifacts.cleaned_csv" },
+                "202": { description: "Payment settled, awaiting confirmations or reconciliation; do not pay again, poll order status" },
+                "402": { description: "Payment Required / not verified" },
+                "409": { description: "Nonce replay or repeat trial refused (before payment)" },
+                "413": { description: "Row cap for the paid tier exceeded (refused before settlement)" },
+              }
             }
-          }
+          },
+          "/orders/{order_id}": {
+            get: {
+              summary: "Order status + delivered artifacts (requires the settlement tx_hash)",
+              parameters: [
+                { name: "order_id", in: "path", required: true, schema: { type: "string" } },
+                { name: "tx_hash", in: "query", required: true, schema: { type: "string" } },
+              ],
+              responses: { "200": { description: "Order status; artifacts when DELIVERED" }, "403": { description: "tx_hash does not match the order" }, "404": { description: "Order not found" } }
+            }
+          },
+          "/demand/status": {
+            get: { summary: "14-day demand-window status (counts only)", responses: { "200": { description: "Demand criterion status" } } }
+          },
+          } : {}),
+          ...(verifyActive ? verifyOpenApiPaths(origin, wallet) : {}),
         }
       });
     }
     if (pathname === "/llms.txt" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offer PAUSED. No paid data-cleaning service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — preview free up to 10 rows, trial 0.01 USDC up to 200 rows (one per customer), standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.01 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"llms.txt");
       return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
@@ -382,12 +512,12 @@ export default {
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const urls = ["/", "/offer", "/support", "/demand/status", "/.well-known/agent-card.json", "/catalog.json", "/llms.txt", "/commerce.json", "/trust.json", ...(active ? ["/openapi.json", "/.well-known/x402"] : [])];
+      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/agent-card.json", "/.well-known/x402", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
       const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }
     if (pathname.startsWith("/r/") && request.method === "GET") { const code=decodeURIComponent(pathname.slice(3)).slice(0,100); await trackReferral(env.DB,{code,path:pathname,user_agent:request.headers.get("user-agent"),source:request.headers.get("referer")}); return Response.redirect(origin+"/catalog.json?ref="+encodeURIComponent(code),302); }
-    if (pathname === "/a2a" && request.method === "GET" && !await atlasOfferIsActive(env.DB, env, request.url)) return new Response(JSON.stringify(pausedAgentCard(origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
+    if (pathname === "/a2a" && request.method === "GET" && !await atlasOfferIsActive(env.DB, env, request.url)) return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
     if (pathname === "/a2a") {
       if (request.method === "POST") {
         const limited = rateLimit(request, { bucket: "a2a", limit: 30, windowMs: 60_000 });
@@ -405,11 +535,53 @@ export default {
       return handleA2A(request,env);
     }
     if (pathname === "/commerce.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url)) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
-      return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS}));
+      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
+      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      if (!qaActive && !verifyActive) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),verify:publicVerifySummary({active:false,origin}),protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
+      return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS,qaActive,verifyActive}));
     }
     if (pathname === "/trust.json" && request.method === "GET") return json(await trustSnapshot(env.DB));
-    if ((request.method === "GET" || request.method === "POST") && pathname === "/x402/atlas_ai_data_qa_v1") {
+    // Order status + artifact retrieval. The settlement tx_hash is the
+    // capability: order ids are derivable from public tx hashes, so the
+    // cleaned file is only returned to a caller presenting the exact tx.
+    if (pathname.startsWith("/orders/") && request.method === "GET") {
+      const limited = rateLimit(request, { bucket: "order-status", limit: 60, windowMs: 60_000 });
+      if (limited) return limited;
+      const orderId = decodeURIComponent(pathname.slice("/orders/".length)).slice(0, 100);
+      const txHash = String(new URL(request.url).searchParams.get("tx_hash") || "").trim().toLowerCase();
+      if (!orderId || !/^0x[0-9a-f]{64}$/.test(txHash)) return json({ ok: false, error: "TX_HASH_REQUIRED", message: "Provide ?tx_hash=<settlement transaction hash>." }, 400);
+      let row:any = null;
+      try {
+        row = await env.DB.prepare("SELECT order_id,status,payment_status,price_source,expected_amount,amount_paid,rows_in,rows_out,qa_report,delivery_channel,delivery_status,tx_hash,created_at,updated_at FROM order_ledger WHERE order_id=?").bind(orderId).first();
+      } catch { row = null; }
+      if (!row) return json({ ok: false, error: "ORDER_NOT_FOUND" }, 404);
+      if (String(row.tx_hash || "").toLowerCase() !== txHash) return json({ ok: false, error: "ORDER_ACCESS_DENIED" }, 403);
+      const out:any = {
+        ok: true, order_id: row.order_id, order_status: row.status, payment_status: row.payment_status,
+        price_source: row.price_source, expected_amount: row.expected_amount, amount_paid: row.amount_paid,
+        rows_in: row.rows_in, rows_out: row.rows_out, qa_report: row.qa_report,
+        delivery_channel: row.delivery_channel, delivery_status: row.delivery_status,
+        created_at: row.created_at, updated_at: row.updated_at,
+        message: row.status === "DELIVERED"
+          ? "Delivered. Artifacts are included; email delivery was not promised."
+          : row.status === "PENDING_CONFIRMATION"
+            ? "Payment settled; awaiting on-chain confirmations. Do not pay again — delivery completes automatically."
+            : "Order recorded; see order_status. Do not pay again for this order.",
+      };
+      if (row.status === "DELIVERED") {
+        const storage = getFileStorage(env);
+        const artifacts:any = {};
+        for (const [kind, key] of [["clean_csv","cleaned_csv"],["qa_report","qa_report"],["change_log","change_log"]] as const) {
+          try {
+            const file = await storage.get(env.DB, orderId, kind);
+            if (file?.bytes) artifacts[key] = new TextDecoder().decode(file.bytes);
+          } catch { /* artifact unavailable; status above stays truthful */ }
+        }
+        out.artifacts = artifacts;
+      }
+      return json(out);
+    }
+    if ((request.method === "GET" || request.method === "HEAD" || request.method === "POST") && pathname === "/x402/atlas_ai_data_qa_v1") {
       if (request.method === "POST") {
         const limited = rateLimit(request, { bucket: "x402", limit: 30, windowMs: 60_000 });
         if (limited) return limited;
@@ -424,18 +596,18 @@ export default {
         const testProduct = await env.DB.prepare("SELECT product_id FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first();
         if (!testProduct) await upsertProduct(env.DB,{product_id:OFFER_PRODUCT_ID,name:"ATLAS AI Agent Data QA",description:"Synthetic route-test product",unit:"order",price_usdc:STANDARD_TIER.price_usdc,pricing_mode:"FIXED",status:"ACTIVE"});
       }
-      // API/A2A delivery is only allowed for a task already claimed by /a2a and
-      // whose payment proof matches the task-scoped capability hash in D1. A caller
-      // cannot bypass the email delivery path by forging this header alone.
-      const deliveryProvider = String(env.DELIVERY_PROVIDER || "EMAIL").trim().toUpperCase();
+      // Direct x402 purchase is allowed: delivery is the immediate API
+      // response. The A2A task header is only for A2A-delegated calls and
+      // must match the claimed task capability; forging it is refused,
+      // omitting it is a normal direct purchase. Email is never promised.
       const a2aTaskId = String(request.headers.get("x-atlas-a2a-task-id") || "").trim();
       const signatureForTask = String(request.headers.get("PAYMENT-SIGNATURE") || "").trim();
       let a2aTaskContextValid = false;
       if (request.method === "POST" && a2aTaskId && signatureForTask) {
         try { a2aTaskContextValid = await verifyA2ATaskCapability(env.DB, a2aTaskId, signatureForTask); } catch { a2aTaskContextValid = false; }
       }
-      if (!localX402TestMode && deliveryProvider === "A2A" && request.method === "POST" && !a2aTaskContextValid) {
-        return json({ ok: false, error: "A2A_TASK_CONTEXT_REQUIRED", message: "When API/A2A delivery is configured, submit work through the authenticated A2A task route." }, 403);
+      if (request.method === "POST" && a2aTaskId && !a2aTaskContextValid) {
+        return json({ ok: false, error: "A2A_TASK_CONTEXT_INVALID", message: "The supplied A2A task context does not match a claimed task. Omit the header for a direct x402 purchase." }, 403);
       }
       // Live payment challenges require real verification and delivery configuration.
       // The dual-flag local test mode is isolated and uses a mock facilitator.
@@ -454,7 +626,8 @@ export default {
         });
         return json({ ok: false, error: "X402_WALLET_NOT_CONFIGURED" }, 503);
       }
-      const product = await env.DB.prepare("SELECT product_id,status,price_usdc FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first() as any;
+      let product:any = null;
+      try { product = await env.DB.prepare("SELECT product_id,status,price_usdc FROM products WHERE product_id=?").bind(OFFER_PRODUCT_ID).first(); } catch { product = null; }
       if (!product || String(product.status) !== "ACTIVE" || Number(product.price_usdc) !== STANDARD_TIER.price_usdc) {
         logX402Route503(request, "X402_PRODUCT_NOT_READY", {
           product_id: OFFER_PRODUCT_ID,
@@ -463,10 +636,16 @@ export default {
         });
         return json({ ok: false, error: "X402_PRODUCT_NOT_READY" }, 503);
       }
-      const req = x402Requirements(origin, { wallet, asset: BASE_USDC_CONTRACT });
-      const paymentRequirements = req.accepts[0];
+      const tierParam = new URL(request.url).searchParams.get("tier");
+      const requestedTier = tierParam ? tierById(tierParam) : null;
+      if (tierParam && (!requestedTier || !requestedTier.paid)) {
+        return json({ ok: false, error: "UNKNOWN_TIER", tiers: PAID_TIERS.map((tier:any) => tier.id) }, 400);
+      }
+      const req = x402Requirements(origin, { wallet, asset: BASE_USDC_CONTRACT, tier: requestedTier?.id || null });
       const paymentRequiredHeader = btoa(JSON.stringify(req));
-      if (request.method === "GET") return new Response(JSON.stringify(req), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      if (request.method === "GET" || request.method === "HEAD") {
+        return new Response(request.method === "HEAD" ? null : JSON.stringify(req), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      }
 
       // Wave 2 ordering: PAYMENT-SIGNATURE presence/format/requirements are
       // checked BEFORE reading or parsing the dataset (an unpaid caller must
@@ -478,12 +657,18 @@ export default {
       try { paymentPayload = JSON.parse(atob(signatureHeader)); } catch { return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_SIGNATURE" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } }); }
       if (paymentPayload?.x402Version !== 2 || !paymentPayload?.accepted || !paymentPayload?.payload) return new Response(JSON.stringify({ ok: false, error: "INVALID_PAYMENT_PAYLOAD" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
       const accepted = paymentPayload.accepted;
-      const requirementsMatch = String(accepted.scheme || "") === String(paymentRequirements.scheme)
+      const tier = paidTierByBaseUnits(accepted.amount);
+      const paymentRequirements = tier
+        ? req.accepts.find((a:any) => String(a.amount) === String(accepted.amount)) || x402Requirements(origin, { wallet, asset: BASE_USDC_CONTRACT, tier: tier.id }).accepts[0]
+        : null;
+      const requirementsMatch = !!tier && !!paymentRequirements
+        && String(accepted.scheme || "") === String(paymentRequirements.scheme)
         && String(accepted.network || "") === String(paymentRequirements.network)
         && String(accepted.asset || "").toLowerCase() === String(paymentRequirements.asset).toLowerCase()
         && String(accepted.payTo || "").toLowerCase() === String(paymentRequirements.payTo).toLowerCase()
         && String(accepted.amount || "") === String(paymentRequirements.amount);
-      if (!requirementsMatch) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_REQUIREMENTS_MISMATCH" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      if (!requirementsMatch) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_REQUIREMENTS_MISMATCH", message: "Amount must exactly match a tier: trial 10000, agent 1000000, standard 15000000 base units." }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
+      const payerWallet = String(paymentPayload.payload?.authorization?.from || "").trim().toLowerCase();
 
       const nonce = String(paymentPayload.payload?.authorization?.nonce || "").trim();
       if (!nonce) return new Response(JSON.stringify({ ok: false, error: "PAYMENT_NONCE_REQUIRED" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
@@ -516,8 +701,16 @@ export default {
           }
         }
       } catch { return json({ ok: false, error: "bad request body" }, 400); }
-      if ((!input.client_email && !(deliveryProvider === "A2A" && a2aTaskContextValid)) || !input.__file_bytes || !input.__file_name) return json({ ok: false, error: a2aTaskContextValid ? "file_upload/file_base64 is required" : "client_email and file_upload/file_base64 are required" }, 400);
-      input.__delivery_mode = deliveryProvider === "A2A" && a2aTaskContextValid ? "A2A" : "EMAIL";
+      if (!input.__file_bytes || !input.__file_name) return json({ ok: false, error: "file_upload/file_base64 is required" }, 400);
+      const clientEmail = String(input.client_email || "").trim().toLowerCase();
+      if (clientEmail && !/^\S+@\S+\.\S+$/.test(clientEmail)) return json({ ok: false, error: "INVALID_CLIENT_EMAIL" }, 400);
+      // Trial identity is email AND payer wallet; both are required so the
+      // one-per-customer claim can be enforced before settlement.
+      if (tier.id === "trial" && (!clientEmail || !/^0x[0-9a-f]{40}$/.test(payerWallet))) {
+        return json({ ok: false, error: "TRIAL_IDENTITY_REQUIRED", message: "Trial requires client_email and a payer wallet in the x402 authorization (one trial per customer: email + wallet). No payment was taken." }, 400);
+      }
+      input.client_email = clientEmail;
+      input.__delivery_mode = a2aTaskContextValid ? "A2A" : "API";
       const MAX_ORDER_FILE_BYTES = 1_400_000;
       if (input.__file_bytes.length > MAX_ORDER_FILE_BYTES) return json({ ok: false, error: "FILE_SIZE_LIMIT_EXCEEDED", max_bytes: MAX_ORDER_FILE_BYTES, received_bytes: input.__file_bytes.length }, 413);
       const ext = String(input.__file_name).toLowerCase().split(".").pop();
@@ -526,9 +719,25 @@ export default {
         const parsed = ext === "xlsx" ? await extractXLSX(input.__file_bytes) : extractCSV(input.__file_bytes);
         const usable = parsed.filter((r:any) => r && Object.values(r).some((v:any) => v !== null && v !== undefined && String(v).trim() !== ""));
         if (!usable.length) return json({ok:false,error:"EMPTY_DATASET"},400);
-        if (parsed.length > STANDARD_TIER.max_rows) return json({ok:false,error:"ROW_LIMIT_EXCEEDED",max_rows:STANDARD_TIER.max_rows,received_rows:parsed.length},413);
+        if (parsed.length > tier.max_rows) return json({ok:false,error:"ROW_LIMIT_EXCEEDED",tier:tier.id,max_rows:tier.max_rows,received_rows:parsed.length,message:"Row cap for tier " + tier.id + " is " + tier.max_rows + "; no payment was taken. Use a larger tier."},413);
       } catch (e:any) {
         return json({ok:false,error:"INVALID_DATASET",detail:String(e?.message || e)},400);
+      }
+
+      // Trial gate BEFORE verify/settle: atomically claim email+wallet.
+      // A repeat trial is refused here, before any payment is taken.
+      let trialClaimed = false;
+      if (tier.id === "trial") {
+        await ensureOrderSchema(env.DB);
+        const claim = await claimTrial(env.DB, { clientEmail, payerWallet, claimRef: nonce });
+        if (!claim.ok) {
+          const status = claim.error === "TRIAL_ALREADY_USED" ? 409 : 503;
+          return json({ ok: false, error: claim.error, tier: tier.id,
+            message: claim.error === "TRIAL_ALREADY_USED"
+              ? "Trial already used for this email or payer wallet. No payment was taken; use the agent (1 USDC/1,000 rows) or standard (15 USDC/5,000 rows) tier."
+              : "Trial eligibility could not be verified; no payment was taken. Retry or use agent/standard." }, status);
+        }
+        trialClaimed = true;
       }
 
       // Idempotency is claimed before settlement. A unique D1 key prevents the same
@@ -536,14 +745,18 @@ export default {
       const nonceKey = "x402_nonce|" + nonce;
       const nonceClaim = await env.DB.prepare(
         "INSERT INTO execution_state (idempotency_key,record_kind,status,payload_json,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(idempotency_key) DO NOTHING"
-      ).bind(nonceKey, "x402_nonce", "SETTLEMENT_RESERVED", JSON.stringify({ nonce, product_id: OFFER_PRODUCT_ID })).run();
-      if (Number(nonceClaim.meta?.changes || 0) !== 1) return json({ ok: false, error: "PAYMENT_NONCE_ALREADY_USED" }, 409);
+      ).bind(nonceKey, "x402_nonce", "SETTLEMENT_RESERVED", JSON.stringify({ nonce, product_id: OFFER_PRODUCT_ID, tier: tier.id, price_source: tier.price_source })).run();
+      if (Number(nonceClaim.meta?.changes || 0) !== 1) {
+        if (trialClaimed) await releaseTrialClaim(env.DB, nonce);
+        return json({ ok: false, error: "PAYMENT_NONCE_ALREADY_USED" }, 409);
+      }
 
       const facilitator = String(env.X402_FACILITATOR_URL || "https://facilitator.openx402.ai").replace(/\/$/, "");
       const facilitatorBody = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements });
       let verifyResponse;
       try { verifyResponse = await fetch(facilitator + "/verify", { method: "POST", headers: { "content-type": "application/json" }, body: facilitatorBody, signal: AbortSignal.timeout(15000) }); } catch (e) {
         await env.DB.prepare("DELETE FROM execution_state WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'").bind(nonceKey).run();
+        if (trialClaimed) await releaseTrialClaim(env.DB, nonce);
         logX402Route503(request, "X402_VERIFY_UNAVAILABLE", {
           product_id: OFFER_PRODUCT_ID,
           dependency: "x402_facilitator",
@@ -555,6 +768,7 @@ export default {
       let verifyData; try { verifyData = await verifyResponse.json(); } catch { verifyData = { isValid: false, invalidReason: "invalid_facilitator_response" }; }
       if (!verifyResponse.ok || verifyData?.isValid !== true) {
         await env.DB.prepare("DELETE FROM execution_state WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'").bind(nonceKey).run();
+        if (trialClaimed) await releaseTrialClaim(env.DB, nonce);
         return new Response(JSON.stringify({ ok: false, error: "PAYMENT_NOT_VERIFIED", reason: verifyData?.invalidReason || "facilitator_rejected_payment" }), { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-REQUIRED": paymentRequiredHeader } });
       }
 
@@ -587,11 +801,14 @@ export default {
         });
         return json({ ok: false, error: "X402_SETTLEMENT_REVIEW_REQUIRED", reason: "Facilitator did not provide a confirmed settlement transaction; nonce locked to prevent duplicate settlement." }, 503);
       }
-      await env.DB.prepare("UPDATE execution_state SET status='SETTLED', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=?").bind(JSON.stringify({ nonce, tx_hash: String(settleData.transaction), product_id: OFFER_PRODUCT_ID }), nonceKey).run();
+      await env.DB.prepare("UPDATE execution_state SET status='SETTLED', payload_json=?, updated_at=datetime('now') WHERE idempotency_key=?").bind(JSON.stringify({ nonce, tx_hash: String(settleData.transaction), product_id: OFFER_PRODUCT_ID, tier: tier.id, price_source: tier.price_source }), nonceKey).run();
 
       input.tx_hash = String(settleData.transaction);
       input.__order_id = "X402-" + String(settleData.transaction).slice(2, 18);
-      input.__x402_expected_amount = Number(paymentRequirements.amount) / 1e6;
+      if (trialClaimed) await attachTrialClaimOrder(env.DB, nonce, input.__order_id);
+      input.__x402_expected_amount = tier.price_usdc;
+      input.__x402_tier_id = tier.id;
+      input.__payer_wallet = payerWallet;
       input.__x402_product_id = OFFER_PRODUCT_ID;
       input.__settlement_mode = "REAL";
       input.__chain_id = "eip155:8453";
@@ -609,14 +826,22 @@ export default {
           tx_hash: input.tx_hash,
           product_id: input.__x402_product_id,
           error,
+          price_source: tier.price_source,
+          expected_amount: tier.price_usdc,
+          payer_wallet: payerWallet,
         });
-        order = { order_id: input.__order_id, order_status: "REVIEW_REQUIRED", error };
+        order = { order_id: input.__order_id, order_status: "REVIEW_REQUIRED", tier: tier.id, price_source: tier.price_source, error };
       }
 
       const paymentResponse = JSON.stringify(settleData);
       const headers: Record<string,string> = { "content-type": "application/json", "cache-control": "no-store", "PAYMENT-RESPONSE": btoa(paymentResponse) };
-      if (order.order_status === "DELIVERED") return new Response(JSON.stringify({ ok: true, payment: settleData, order }), { status: 200, headers });
-      return new Response(JSON.stringify({ ok: false, payment: settleData, order }), { status: 500, headers });
+      const orderStatusUrl = origin + "/orders/" + order.order_id + "?tx_hash=" + input.tx_hash;
+      if (order.order_status === "DELIVERED") return new Response(JSON.stringify({ ok: true, payment: settleData, order, order_status_url: orderStatusUrl }), { status: 200, headers });
+      if (order.order_status === "PENDING_CONFIRMATION") return new Response(JSON.stringify({ ok: true, pending: true, payment: settleData, order, order_status_url: orderStatusUrl, message: "Payment settled; awaiting on-chain confirmations. Do not pay again — poll order_status_url; delivery completes automatically." }), { status: 202, headers });
+      if (order.order_status === "DUPLICATE_TX") return new Response(JSON.stringify({ ok: false, payment: settleData, order, order_status_url: orderStatusUrl }), { status: 409, headers });
+      // Post-settlement non-delivery (review/QA/delivery failure): the
+      // customer paid, so this is 202 + reconciliation, never a bare 500.
+      return new Response(JSON.stringify({ ok: false, pending: true, payment: settleData, order, order_status_url: orderStatusUrl, message: "Payment settled and recorded; the order needs reconciliation. Do not pay again — poll order_status_url." }), { status: 202, headers });
     }
     if (request.method === "GET" && pathname === "/.well-known/oauth-authorization-server") {
       return new Response(JSON.stringify({
@@ -841,6 +1066,8 @@ export default {
         const configuredStaleMinutes = Number(env.RECOVERY_STALE_MINUTES ?? 30);
         const staleMinutes = Number.isFinite(configuredStaleMinutes) ? Math.max(5, configuredStaleMinutes) : 30;
         const paymentRecovery = await recoverStaleX402Payments(env.DB, staleMinutes);
+        // Complete PENDING_CONFIRMATION orders whose receipts are now buried.
+        try { await recoverPendingX402Orders(env.DB, env as any); } catch (e:any) { console.error('PENDING_CONFIRMATION_RECOVERY_FAILED', String(e?.message || e)); }
         const settlementAlert = await recordX402SettlementReviewAlert(paymentRecovery, env as any);
         if (settlementAlert?.recorded === false && settlementAlert.reason !== 'NO_NEW_REVIEW_ROWS') {
           await recordCriticalOpsAlert(env as any, 'x402_settlement_alert', String(settlementAlert.reason || 'RECORD_FAILED'));

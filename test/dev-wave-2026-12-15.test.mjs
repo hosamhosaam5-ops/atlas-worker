@@ -87,9 +87,9 @@ test('preview handler: JSON and text/csv, truthful while PAUSED, stores nothing'
   assert.equal(body.tier, 'preview');
   assert.equal(body.price_usdc, 0);
   assert.equal(body.offer_status, 'PAUSED');
-  assert.equal(body.payment_mode, 'MOCK_ONLY');
+  assert.equal(body.payment_mode, 'PAUSED');
   assert.equal(body.stored, false);
-  assert.match(body.message, /not stored/);
+  assert.match(body.message, /nothing stored/);
   assert.match(body.message, /PAUSED/);
   assert.equal(body.offer.preview_endpoint, 'https://atlas.example/preview');
   assert.deepEqual(body.preview_rows[0], { a: '1', b: null });
@@ -293,7 +293,8 @@ test('clean-v1 retirement: default off serves, on returns 410 to official offer'
   const retiredBody = await retired.json();
   assert.equal(retiredBody.code, 'CLEAN_V1_RETIRED');
   assert.match(retiredBody.official_offer, /\/offer$/);
-  assert.match(retiredBody.message, /PAUSED/);
+  assert.match(retiredBody.message, /official ATLAS offer is live/);
+  assert.equal(retiredBody.offer_status, 'ACTIVE');
 
   const paid = await worker.fetch(
     new Request('https://clean.example/x402/clean_v1', { method: 'POST', body: 'a,b\n1,2\n' }),
@@ -331,7 +332,7 @@ test('e2e mock journey: landing -> preview -> paused checkout/quote -> delivery 
   assert.equal(checkout.status, 503);
   const checkoutBody = await checkout.json();
   assert.equal(checkoutBody.error, 'OFFER_PAUSED');
-  assert.equal(checkoutBody.payment_mode, 'MOCK_ONLY');
+  assert.equal(checkoutBody.payment_mode, 'PAUSED');
 
   // 4. Mock quote + delivery artifact on a local D1 shim: quote recorded,
   //    cleaned file stored with hash, mock email "delivered".

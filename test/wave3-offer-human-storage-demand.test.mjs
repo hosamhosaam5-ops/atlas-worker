@@ -66,7 +66,7 @@ test('official offer: one product, one engine, anti-arbitrage tiers', () => {
   assert.equal(OFFICIAL_OFFER.engine.module, 'src/data-cleaning/engine.js');
   assert.equal(OFFICIAL_OFFER.engine.deprecated_engines[0].id, 'clean-v1');
   assert.deepEqual(OFFER_TIERS.map(t => [t.id, t.price_usdc, t.max_rows]),
-    [['preview', 0, 10], ['trial', 0.01, 200], ['standard', 15, 5000]]);
+    [['preview', 0, 100], ['trial', 0.01, 200], ['agent', 1, 1000], ['standard', 15, 5000]]);
   // Anti-arbitrage: preview output is truncated; trial is one-per-customer;
   // repeatable standard price scales with rows.
   assert.equal(PREVIEW_TIER.output, 'TRUNCATED_PREVIEW');
@@ -74,13 +74,16 @@ test('official offer: one product, one engine, anti-arbitrage tiers', () => {
   assert.equal(STANDARD_TIER.per_customer_limit, null);
   assert.equal(tierForRows(10).id, 'preview');
   assert.equal(tierForRows(200).id, 'trial');
-  assert.equal(tierForRows(200, { trialAvailable: false }).id, 'standard');
+  assert.equal(tierForRows(200, { trialAvailable: false }).id, 'agent');
+  assert.equal(tierForRows(1000).id, 'agent');
+  assert.equal(PREVIEW_TIER.max_output_rows, 10);
   assert.equal(tierForRows(5000).id, 'standard');
   assert.equal(tierForRows(5001), null);
   const paused = publicOfferSummary({ active: false, origin: 'https://atlas.example' });
   assert.equal(paused.offer_status, 'PAUSED');
   assert.match(paused.message, /Do not submit payment/);
-  assert.equal(paused.payment_proof, 'MOCK_ONLY');
+  assert.equal(paused.payment_mode, 'PAUSED');
+  assert.equal(publicOfferSummary({ active: true }).payment_mode, 'X402_LIVE');
 });
 
 test('trial eligibility: prior trial order blocks repeat, fails closed on error', async () => {
@@ -98,20 +101,23 @@ test('trial eligibility: prior trial order blocks repeat, fails closed on error'
 test('surfaces read tiers/product from the offer module', async () => {
   const card = agentCard('https://atlas.example');
   assert.equal(card.offer.product_id, 'atlas_ai_data_qa_v1');
-  assert.equal(card.offer.tiers.length, 3);
+  assert.equal(card.offer.tiers.length, 4);
   assert.match(card.skills[0].description, /5,000 rows/);
   const req = x402Requirements('https://atlas.example', { wallet: '0x1111111111111111111111111111111111111111', asset: '0x2222222222222222222222222222222222222222' });
-  assert.equal(req.accepts[0].amount, '15000000');
+  assert.deepEqual(req.accepts.map(a => a.amount), ['10000', '1000000', '15000000']);
   assert.match(req.resource.url, /\/x402\/atlas_ai_data_qa_v1$/);
   const manifest = commerceManifest('https://atlas.example');
-  assert.equal(manifest.offer.tiers[2].price_usdc, 15);
+  assert.equal(manifest.offer.tiers[3].price_usdc, 15);
+  assert.equal(manifest.pricing.mode, 'FIXED_TIERS');
   assert.equal(manifest.pricing.tiers[1].max_rows, 200);
   const db = { prepare() { return { run: async () => ({}), all: async () => ({ results: [
     { product_id: 'atlas_ai_data_qa_v1', name: 'x', description: 'y', unit: 'dataset', price_usdc: 15, pricing_mode: 'FIXED', status: 'ACTIVE', version: 1 },
   ] }) }; } };
   const catalog = await buildCatalog(db, 'https://atlas.example');
   assert.equal(catalog.offer.offer_status, 'ACTIVE');
-  assert.equal(catalog.offer.tiers.length, 3);
+  assert.equal(catalog.offer.tiers.length, 4);
+  assert.match(catalog.products[0].order_endpoint, /\/x402\/atlas_ai_data_qa_v1$/);
+  assert.equal(catalog.products[0].pricing_mode, 'FIXED_TIERS');
 });
 
 test('intake cleaning delegates to the official engine, report format preserved', () => {
@@ -135,7 +141,8 @@ test('landing page is Arabic+English, shows tiers, truthful while paused', () =>
   assert.match(html, /PAUSED/);
   assert.match(html, /لا ترسل أي دفعة/);
   assert.match(html, /Do not submit payment/);
-  assert.match(html, /MOCK/);
+  assert.match(html, /Email delivery is not promised/);
+  assert.match(html, /1 USDC/);
   assert.match(html, /0\.01 USDC/);
   assert.match(html, /15 USDC/);
   assert.match(html, /5,000/);
@@ -160,7 +167,7 @@ test('human checkout: honest 503 while paused or not ready, x402 handoff when li
   assert.equal(paused.status, 503);
   const pausedBody = await paused.json();
   assert.equal(pausedBody.error, 'OFFER_PAUSED');
-  assert.equal(pausedBody.payment_mode, 'MOCK_ONLY');
+  assert.equal(pausedBody.payment_mode, 'PAUSED');
   assert.match(pausedBody.message, /Do not submit payment/);
 
   const notReady = handleHumanCheckout({ active: true, readinessError: 'PAID_DELIVERY_PROVIDER_NOT_LIVE', origin: 'https://atlas.example', emailProvider: 'MOCK' });
@@ -173,6 +180,9 @@ test('human checkout: honest 503 while paused or not ready, x402 handoff when li
   assert.equal(liveBody.payment.protocol, 'x402');
   assert.match(liveBody.payment.resource, /\/x402\/atlas_ai_data_qa_v1$/);
   assert.equal(liveBody.tier.price_usdc, 15);
+  assert.equal(liveBody.payment_mode, 'X402_LIVE');
+  assert.equal(liveBody.email_delivery, 'NOT_PROMISED');
+  assert.match(liveBody.payment.instructions, /immediate in the API response/);
 });
 
 // ---- 3. R2 + hash storage ----------------------------------------------------

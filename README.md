@@ -1,19 +1,23 @@
 # ATLAS Worker — the digital employee
 
 ATLAS is a semi-autonomous digital company on Cloudflare Workers selling
-CSV/XLSX data cleaning and QA paid in USDC on Base via x402, aimed at AI
-agents first and human customers next. Founder order 2026-12-15: **Muse is
-appointed CEO/developer, Telegram is cancelled entirely, and the founder
-channel is Muse chat.** Limits: $0 spend, no external contact/negotiation
-without founder approval, no revenue claims without evidence, behavior
-changes need founder approval, silence is not consent.
+deterministic pre-import QA for CSV/XLSX — audit report, cleaned file,
+change log — paid per file in USDC on Base via x402, for AI agents and
+human customers. Founder order 2026-12-15: **Muse is appointed
+CEO/developer, Telegram is cancelled entirely, founder channel is Muse
+chat.** Founder CEO mandate 2026-12-16: **real x402/USDC revenue
+authorized**, budget $0 spend, no false claims, revenue only with
+on-chain evidence.
 
 **Current honest state lives in [STATUS.md](STATUS.md)** — read that before
-believing any other document, including this one. Short version: zero sales
-so far, one official offer (preview/trial/standard tiers in
-`src/core/offer.js`) still **paused**, Clean v1 still separately deployed
-with a deprecated engine, payment proof mock-only, company budget $0
-(everything must stay free), deploy manual and founder-triggered.
+believing any other document, including this one. Short version: one
+official data-QA offer (`src/core/offer.js`) plus ATLAS Verify
+(`src/verify/catalog.js`, activation-gated): free preview (QA ≤100 rows,
+cleaned output truncated to 10 rows, nothing stored), trial
+0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard
+15 USDC/5,000 rows; delivery is the immediate API/A2A response plus
+order-status lookup (email is MOCK and never promised); Clean v1 is
+retired in config (`CLEAN_V1_RETIRED="true"`).
 
 ## Layout
 
@@ -25,6 +29,10 @@ with a deprecated engine, payment proof mock-only, company budget $0
 - `src/orders/` — order intake, payment verification, delivery, storage
 - `src/clean-v1/` — separately deployed Clean v1 worker (engine deprecated
   for the official offer; kept until the founder retires that worker)
+- `src/verify/` — ATLAS Verify: email/domain verification + public company
+  enrichment (`POST /v1/preview` free; paid per call via x402 — see
+  [docs/atlas-verify.md](docs/atlas-verify.md); fail-closed until the
+  `atlas_verify_v1` product row is ACTIVE)
 - `src/data-cleaning/` — the official deterministic cleaning engine
 - `src/autonomy/` — demand scan, offers, agent commerce surfaces
 - `src/mcp/` — MCP server and Cloudflare Access authorization
