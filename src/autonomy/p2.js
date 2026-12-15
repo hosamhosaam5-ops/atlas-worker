@@ -43,7 +43,7 @@ export async function buildCatalog(db,origin){
     schema_version:'atlas.catalog.v1',
     provider:'ATLAS',
     audience:'AI agents and agent systems',
-    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',x402:origin+'/x402/'+OFFER_PRODUCT_ID,openapi:origin+'/openapi.json',verify_preview:origin+VERIFY_PREVIEW.path,...(verifyActive?{verify_operations:Object.fromEntries(VERIFY_OPERATIONS.map(op=>[op.id,origin+op.path]))}:{})},
+    discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',mcp_public:origin+'/mcp/public',x402:origin+'/x402/'+OFFER_PRODUCT_ID,openapi:origin+'/openapi.json',verify_preview:origin+VERIFY_PREVIEW.path,...(verifyActive?{verify_operations:Object.fromEntries(VERIFY_OPERATIONS.map(op=>[op.id,origin+op.path]))}:{})},
     offer:publicOfferSummary({active:products.some(p=>p.product_id===OFFER_PRODUCT_ID),origin}),
     verify:publicVerifySummary({active:verifyActive,origin}),
     products:products.map(p=>{
@@ -89,7 +89,8 @@ export async function ensureGrowthAssets(db,origin){
     '## Discovery',
     '- Agent Card: '+origin+'/.well-known/agent-card.json',
     '- A2A: '+origin+'/a2a',
-    '- MCP: '+origin+'/mcp',
+    '- Public MCP (free tools: catalog, CSV QA preview, verify preview, x402 instructions; no auth): POST '+origin+'/mcp/public',
+    '- Founder MCP (OAuth-gated, not public): '+origin+'/mcp',
     '- Catalog: '+origin+'/catalog.json',
     ...(qaActive?['- x402 paid resource (GET returns the tiered 402 challenge): '+origin+'/x402/'+OFFER_PRODUCT_ID]:[]),
     '- Free preview (POST CSV; QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored): '+origin+'/preview',

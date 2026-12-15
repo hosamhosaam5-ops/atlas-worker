@@ -10,3 +10,5 @@ Production rollout for PR #190: deploy merged main with the Cloudflare internal 
 CEO launch deploy 2026-12-16: deploy merged main (PR #269 tiered x402 QA + ATLAS Verify) after full test suite; migrations 0011/0012 already applied to production D1 and products activated by CEO. Verify /health git_sha equals GITHUB_SHA.
 
 CEO deploy retry 2026-12-16: clean-v1 trigger marker corrected to approved RUN state.
+
+CEO public MCP deploy 2026-12-16: deploy merged main (public MCP /mcp/public + MCP Registry server.json) after full test suite; verify /health git_sha equals GITHUB_SHA and POST /mcp/public initialize/tools-list respond without auth while /mcp stays OAuth-gated.

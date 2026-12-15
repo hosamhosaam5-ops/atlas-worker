@@ -76,6 +76,8 @@ import { renderLandingPage, renderSupportPage, handleHumanCheckout, htmlResponse
 // @ts-ignore
 import { handleFreePreview } from './human/preview.js';
 // @ts-ignore
+import { handlePublicMcp, PUBLIC_MCP_PATH } from './mcp/public.js';
+// @ts-ignore
 import { getDemandStatus, startDemandWindow } from './autonomy/demand-status.js';
 // ATLAS Verify (2026-12-16): email/domain verification + company enrichment.
 // @ts-ignore
@@ -256,7 +258,7 @@ async function handleAtlasMcp(request: Request, env: Env, ctx: ExecutionContext 
     const qaActive=await atlasOfferIsActive(env.DB,env,request.url);
     const verifyActive=await atlasVerifyIsActive(env.DB,env,request.url);
     if(!qaActive&&!verifyActive){
-     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin:manifestOrigin}),verify:publicVerifySummary({active:false,origin:manifestOrigin}),protocols:{mcp:manifestOrigin+"/mcp",a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
+     out={schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin:manifestOrigin}),verify:publicVerifySummary({active:false,origin:manifestOrigin}),protocols:{mcp:manifestOrigin+"/mcp",mcp_public:manifestOrigin+PUBLIC_MCP_PATH,a2a:manifestOrigin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}};
     }else out=commerceManifest(manifestOrigin,{
      ...normalizeActiveCommerceManifestRequest(args),
      wallet:env.ATLAS_WALLET_ADDRESS,qaActive,verifyActive
@@ -311,6 +313,16 @@ export default {
     if ((pathname === "/" || pathname === "/offer") && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return htmlResponse(renderLandingPage({ active, origin }));
+    }
+    // Public MCP (2026-12-16): unauthenticated, stateless streamable HTTP
+    // for Official MCP Registry discovery. Free/informational tools only
+    // (catalog, previews, x402 instructions); no DB handle is passed. The
+    // founder MCP stays OAuth-gated at exactly /mcp (OAuthProvider
+    // apiRoute below) — this distinct path never reaches it.
+    if (pathname === PUBLIC_MCP_PATH) {
+      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
+      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      return handlePublicMcp(request, { origin, qaActive, verifyActive, wallet: String(env.ATLAS_WALLET_ADDRESS || "") });
     }
     // Free preview (development wave 2026-12-15): POST /preview, JSON {csv}
     // or text/csv. Free tier of the official offer — works while paid
@@ -412,7 +424,7 @@ export default {
         instructions: [
           qaActive ? "ATLAS deterministic pre-import QA (audit report + cleaned file + change log, delivered in the API/A2A response; email not promised). GET the resource for the tiered x402 v2 challenge on Base: trial 0.01 USDC/200 rows once per customer (email + payer wallet), agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows. POST one CSV/XLSX file with PAYMENT-SIGNATURE for the exact tier amount; client_email required for trial only. Free preview: POST " + origin + "/preview (QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored)." : "ATLAS data-QA paid offer is paused; do not submit payment for it.",
           verifyActive ? "ATLAS Verify: email/domain verification + public company enrichment. GET each operation URL for its x402 v2 challenge on Base, POST JSON with PAYMENT-SIGNATURE for the exact amount: " + VERIFY_OPERATIONS.map((op:any) => op.id + " " + op.price_usdc + " USDC POST " + origin + op.path + " " + JSON.stringify(op.request_example)).join("; ") + ". Malformed input is refused before settlement and never charged; inputs are not stored. Free preview: POST " + origin + VERIFY_PREVIEW.path + " (up to 10 emails or 1 domain, truncated evidence)." : "ATLAS Verify paid operations are paused; do not submit payment for them. Free preview: POST " + origin + VERIFY_PREVIEW.path + ".",
-        ].join(" ")
+        ].join(" ") + " Public MCP (free catalog/previews/x402 instructions, no auth): POST " + origin + PUBLIC_MCP_PATH + "."
       });
     }
     if (pathname === "/openapi.json" && request.method === "GET") {
@@ -504,7 +516,7 @@ export default {
       });
     }
     if (pathname === "/llms.txt" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.01 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.01 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\nPublic MCP (free tools: catalog, previews, x402 instructions): " + origin + PUBLIC_MCP_PATH + "\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"llms.txt");
       return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
@@ -537,7 +549,7 @@ export default {
     if (pathname === "/commerce.json" && request.method === "GET") {
       const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
       const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
-      if (!qaActive && !verifyActive) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),verify:publicVerifySummary({active:false,origin}),protocols:{mcp:origin+"/mcp",a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
+      if (!qaActive && !verifyActive) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),verify:publicVerifySummary({active:false,origin}),protocols:{mcp:origin+"/mcp",mcp_public:origin+PUBLIC_MCP_PATH,a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
       return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS,qaActive,verifyActive}));
     }
     if (pathname === "/trust.json" && request.method === "GET") return json(await trustSnapshot(env.DB));
