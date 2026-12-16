@@ -534,7 +534,7 @@ test('paid batch/domain/enrich amounts and delivery; paused product refuses paym
   assert.equal((await enrichRes.json()).result.company.name.value, 'Acme Inc');
 
   assert.deepEqual(calls.facilitator.filter((c) => c.path === '/settle').map((c) => c.amount),
-    ['40000', '2000', '10000']);
+    ['40000', '2000', '8000']);
 
   // Pause: paid endpoints refuse with do-not-pay, preview unaffected.
   db._sqlite.prepare("UPDATE products SET status='PAUSED' WHERE product_id=?").run(VERIFY_PRODUCT_ID);
@@ -741,10 +741,10 @@ test('wikidata merge: company_name validation runs before settlement', async () 
   assert.equal(okBody.price_usdc, 0.008);
   assert.equal(okBody.result.wikidata.matched_entity.id, 'Q100');
   assert.equal(okBody.result.wikidata.is_verified, false);
-  assert.deepEqual(calls.facilitator.filter((c) => c.path === '/settle').map((c) => c.amount), ['10000']);
+  assert.deepEqual(calls.facilitator.filter((c) => c.path === '/settle').map((c) => c.amount), ['8000']);
 });
 
-test('wikidata merge: discovery surfaces describe the unverified block at the same price', () => {
+test('wikidata merge: discovery surfaces describe the unverified block at the below-market price', () => {
   const op = verifyOperationById('enrich_company');
   assert.equal(op.price_usdc, 0.008);
   assert.match(op.summary, /Wikidata/);
