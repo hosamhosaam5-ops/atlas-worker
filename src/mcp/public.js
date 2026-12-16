@@ -30,7 +30,7 @@ export const PUBLIC_MCP_PATH = '/mcp/public';
 export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
   name: 'io.github.hosamhosaam5-ops/atlas',
   title: 'ATLAS',
-  version: '1.0.0',
+  version: '1.0.1',
 });
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
@@ -64,8 +64,8 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        emails: { type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string', maxLength: 254 } },
-        domain: { type: 'string', maxLength: 253 },
+        emails: { type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string', maxLength: 254, description: 'One email address to verify.' }, description: 'Up to 10 email addresses to verify in the free preview. Provide either emails or domain, not both.' },
+        domain: { type: 'string', maxLength: 253, description: 'One domain name (e.g. acme.com) for a free mail-auth profile preview. Provide either domain or emails, not both.' },
       },
     },
     annotations: readOnly(true),
