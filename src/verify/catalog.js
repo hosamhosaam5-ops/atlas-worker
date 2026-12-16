@@ -20,7 +20,7 @@ import { VERIFY_LIMITS, VERDICT_MEANING } from './engine.js';
 export const VERIFY_PRODUCT_ID = 'atlas_verify_v1';
 export const VERIFY_NAME = 'ATLAS Verify';
 export const VERIFY_DESCRIPTION =
-  'Email and domain verification plus public company enrichment for AI agents and humans: syntax, disposable/free/role classification, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source company profile with per-field provenance. No SMTP probe; catch-all is reported unknown; accept means low observed risk, not guaranteed delivery. Pay per call in USDC on Base via x402.';
+  'Email and domain verification plus public company enrichment for AI agents and humans: syntax, disposable/free/role classification, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source company profile with per-field provenance, plus a source-attributed unverified Wikidata block (exact-label organization match only, CEO/industry with QID/property/reference provenance; null when no unique match). No SMTP probe; catch-all is reported unknown; accept means low observed risk, not guaranteed delivery. Pay per call in USDC on Base via x402.';
 // Canonical products-row price (the single-email price). The row must be
 // ACTIVE at exactly this price for paid operations to run.
 export const VERIFY_CANONICAL_PRICE_USDC = 0.002;
@@ -78,14 +78,17 @@ export const VERIFY_OPERATIONS = Object.freeze([
     id: 'enrich_company',
     path: '/v1/enrich/company',
     method: 'POST',
-    price_usdc: 0.01,
+    price_usdc: 0.008,
     price_source: 'X402_ENRICH_COMPANY',
     paid: true,
-    summary: 'Public-source company profile for a domain (homepage + DNS + RDAP) with per-field provenance and honest nulls',
+    summary: 'Public-source company profile for a domain (homepage + DNS + RDAP) with per-field provenance and honest nulls, plus source-attributed unverified Wikidata block (exact-label match only; optional company_name)',
     request_example: { domain: 'acme.com' },
     input_schema: {
       type: 'object', required: ['domain'], additionalProperties: false,
-      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Company domain to enrich from public sources (e.g. acme.com), without scheme or path.' } },
+      properties: {
+        domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Company domain to enrich from public sources (e.g. acme.com), without scheme or path.' },
+        company_name: { type: 'string', maxLength: 200, examples: ['Acme Inc'], description: 'Optional company name (max 200 chars) for the source-attributed unverified Wikidata exact-label lookup; when omitted, the homepage-extracted company name is used. Malformed values are refused before settlement.' },
+      },
     },
   }),
 ]);
@@ -255,7 +258,7 @@ export function verifyAgentSkill(origin) {
     examples: [
       'Preview-verify these 5 emails free and show verdicts.',
       'Batch-verify 100 emails via x402 (0.04 USDC) and return accept/review/reject counts.',
-      'Enrich acme.com: public company profile with provenance (0.01 USDC).',
+      'Enrich acme.com: public company profile with provenance plus unverified Wikidata block (0.008 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],

@@ -13,7 +13,7 @@ import {
   assertPublicHttpUrl, fetchPublic, VERIFY_LIMITS,
 } from '../src/verify/engine.js';
 import {
-  VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, verifyOperationById,
+  VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, VERIFY_DESCRIPTION, verifyOperationById,
   verifyRequirements, verifyPaymentInfo, verifyOpenApiPaths,
   verifyMcpPaymentInstructions, publicVerifySummary, verifyAgentSkill,
 } from '../src/verify/catalog.js';
@@ -106,6 +106,9 @@ function makeMockFetch(calls = { doh: [], facilitator: [], homepage: [], rdap: [
       calls.homepage.push(u.toString());
       return new Response(HOMEPAGE_HTML, { status: 200, headers: { 'content-type': 'text/html' } });
     }
+    if (u.hostname === 'www.wikidata.org') {
+      return Response.json({ search: [] });
+    }
     if (u.hostname === 'evil-redirect.com') {
       return new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/latest/meta-data/' } });
     }
@@ -175,14 +178,14 @@ test('catalog: operation prices map to exact x402 base units', () => {
     ['verify_email', '/v1/verify/email', 0.002],
     ['verify_emails_batch', '/v1/verify/emails', 0.04],
     ['verify_domain', '/v1/verify/domain', 0.002],
-    ['enrich_company', '/v1/enrich/company', 0.01],
+    ['enrich_company', '/v1/enrich/company', 0.008],
   ]);
   const amounts = Object.fromEntries(VERIFY_OPERATIONS.map((op) => [
     op.id, verifyRequirements(ORIGIN, op, WALLET).accepts[0].amount,
   ]));
   assert.deepEqual(amounts, {
     verify_email: '2000', verify_emails_batch: '40000',
-    verify_domain: '2000', enrich_company: '10000',
+    verify_domain: '2000', enrich_company: '8000',
   });
   for (const op of VERIFY_OPERATIONS) {
     const info = verifyPaymentInfo(ORIGIN, op, WALLET);
@@ -338,6 +341,7 @@ test('domain profile + enrichment: provenance, honest nulls, same-domain contact
     'third-party personal addresses are not harvested');
   assert.equal(enriched.company.registrar.source, 'rdap');
   assert.equal(enriched.homepage.fetched, true);
+  assert.equal(enriched.wikidata, null, 'no exact-label Wikidata match => explicit null block');
 
   // Unreachable homepage + unregistered RDAP: nulls, not guesses, no throw.
   const bare = await enrichCompany(fetchFn, 'dead.com');
@@ -530,7 +534,7 @@ test('paid batch/domain/enrich amounts and delivery; paused product refuses paym
   assert.equal((await enrichRes.json()).result.company.name.value, 'Acme Inc');
 
   assert.deepEqual(calls.facilitator.filter((c) => c.path === '/settle').map((c) => c.amount),
-    ['40000', '2000', '10000']);
+    ['40000', '2000', '8000']);
 
   // Pause: paid endpoints refuse with do-not-pay, preview unaffected.
   db._sqlite.prepare("UPDATE products SET status='PAUSED' WHERE product_id=?").run(VERIFY_PRODUCT_ID);
@@ -559,7 +563,7 @@ test('discovery: catalog/commerce/agent-card/llms carry verify only when active'
   assert.equal(verifyProduct.pricing_mode, 'FIXED_PER_OPERATION');
   assert.deepEqual(verifyProduct.operations.map((op) => [op.id, op.price_usdc]), [
     ['verify_email', 0.002], ['verify_emails_batch', 0.04],
-    ['verify_domain', 0.002], ['enrich_company', 0.01],
+    ['verify_domain', 0.002], ['enrich_company', 0.008],
   ]);
   assert.equal(catalog.verify.offer_status, 'ACTIVE');
   assert.equal(catalog.discovery.verify_operations.verify_email, ORIGIN + '/v1/verify/email');
@@ -605,4 +609,151 @@ test('migration 0012 inserts DRAFT product idempotently; index wires routes + di
   assert.match(index, /verifyOpenApiPaths\(origin, wallet\)/);
   assert.match(index, /VERIFY_OPERATIONS\.map\(\(op:any\) => origin \+ op\.path\)/);
   assert.match(index, /name==="verify_email"/);
+});
+
+
+// ---- Wikidata merge (data-enrich-qa-agent → enrich_company, 2026-12-16) ------
+
+function wikidataStatement(valueId, referenceUrl) {
+  return {
+    rank: 'normal',
+    mainsnak: { snaktype: 'value', datavalue: { value: { id: valueId } } },
+    references: [{ snaks: { P854: [{ datavalue: { value: referenceUrl } }] } }],
+  };
+}
+
+function makeWikidataFetch(mode, calls = { doh: [], facilitator: [], homepage: [], rdap: [] }) {
+  const base = makeMockFetch(calls);
+  return async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.hostname !== 'www.wikidata.org') return base(url, init);
+    if (mode === 'fail') return Response.json({ error: 'synthetic' }, { status: 500 });
+    const action = u.searchParams.get('action');
+    if (action === 'wbsearchentities') {
+      if (mode === 'nomatch') return Response.json({ search: [] });
+      if (mode === 'ambiguous') {
+        return Response.json({ search: [
+          { id: 'Q100', label: 'Acme Inc', description: 'American widget company' },
+          { id: 'Q101', label: 'Acme Inc', description: 'British widget corporation' },
+        ] });
+      }
+      return Response.json({ search: [
+        { id: 'Q100', label: 'Acme Inc', description: 'American widget company' },
+        { id: 'Q999', label: 'Acme', description: 'village' },
+      ] });
+    }
+    const ids = u.searchParams.get('ids');
+    if (ids === 'Q100') {
+      return Response.json({ entities: { Q100: {
+        labels: { en: { value: 'Acme Inc' } },
+        descriptions: { en: { value: 'American widget company' } },
+        claims: {
+          P169: [wikidataStatement('Q200', 'https://example.com/ceo-announcement')],
+          P452: [wikidataStatement('Q300', 'https://example.com/industry-profile')],
+        },
+      } } });
+    }
+    return Response.json({ entities: {
+      Q200: { labels: { en: { value: 'Jane Chief' } } },
+      Q300: { labels: { en: { value: 'widget manufacturing' } } },
+    } });
+  };
+}
+
+test('wikidata merge: exact-label match block is source-attributed and unverified', async () => {
+  const enriched = await enrichCompany(makeWikidataFetch('match'), 'acme.com', { companyName: 'Acme Inc' });
+  const wd = enriched.wikidata;
+  assert.ok(wd, 'wikidata block present on unique exact-label match');
+  assert.equal(wd.matched_entity.id, 'Q100');
+  assert.equal(wd.matched_entity.url, 'https://www.wikidata.org/wiki/Q100');
+  assert.equal(wd.verification_status, 'source_attributed_unverified');
+  assert.equal(wd.is_verified, false);
+  assert.equal(wd.match_confidence, 'exact_label_match_only');
+  assert.equal(wd.queried_name, 'Acme Inc');
+  assert.equal(wd.queried_name_source, 'request_company_name');
+  assert.equal(wd.fields.ceo_name.value, 'Jane Chief');
+  assert.equal(wd.fields.ceo_name.source, 'Wikidata');
+  assert.equal(wd.fields.ceo_name.entity_id, 'Q100');
+  assert.equal(wd.fields.ceo_name.property_id, 'P169');
+  assert.equal(wd.fields.ceo_name.value_entity_id, 'Q200');
+  assert.deepEqual(wd.fields.ceo_name.reference_urls, ['https://example.com/ceo-announcement']);
+  assert.ok(wd.fields.ceo_name.retrieved_at);
+  assert.equal(wd.fields.industry.value, 'widget manufacturing');
+  assert.equal(wd.fields.industry.property_id, 'P452');
+  assert.deepEqual(wd.sources.map((s) => s.field), ['company_match', 'ceo_name', 'industry']);
+  assert.ok(wd.sources.every((s) => s.source === 'Wikidata' && s.entity_id === 'Q100' && s.retrieved_at));
+  // No generated/sourced CEO email, no CEO LinkedIn (privacy exclusion).
+  assert.equal('ceo_email' in wd, false);
+  assert.ok(!JSON.stringify(wd).includes('linkedin'));
+  // Homepage/RDAP fields are never overridden by the Wikidata block.
+  assert.equal(enriched.company.name.value, 'Acme Inc');
+  assert.equal(enriched.company.name.source, 'homepage_json_ld');
+  assert.equal(enriched.company.description.value, 'Widget maker');
+  assert.equal(enriched.company.registrar.source, 'rdap');
+});
+
+test('wikidata merge: homepage-extracted name used when company_name omitted', async () => {
+  const enriched = await enrichCompany(makeWikidataFetch('match'), 'acme.com');
+  assert.equal(enriched.wikidata.matched_entity.id, 'Q100');
+  assert.equal(enriched.wikidata.queried_name, 'Acme Inc');
+  assert.equal(enriched.wikidata.queried_name_source, 'homepage_json_ld');
+});
+
+test('wikidata merge: no match / ambiguous / upstream failure => null block, paid result intact', async () => {
+  for (const mode of ['nomatch', 'ambiguous', 'fail']) {
+    const enriched = await enrichCompany(makeWikidataFetch(mode), 'acme.com', { companyName: 'Acme Inc' });
+    assert.equal(enriched.wikidata, null, mode);
+    assert.equal(enriched.company.name.value, 'Acme Inc', mode + ': homepage fields still delivered');
+    assert.equal(enriched.homepage.fetched, true, mode);
+  }
+});
+
+test('wikidata merge: company_name validation runs before settlement', async () => {
+  assert.deepEqual(validateVerifyInput('enrich_company', { domain: 'acme.com' }).input,
+    { domain: 'acme.com', company_name: null });
+  assert.deepEqual(
+    validateVerifyInput('enrich_company', { domain: 'acme.com', company_name: '  Acme Inc ' }).input,
+    { domain: 'acme.com', company_name: 'Acme Inc' });
+  assert.equal(validateVerifyInput('enrich_company',
+    { domain: 'acme.com', company_name: 'x'.repeat(201) }).error, 'COMPANY_NAME_TOO_LONG');
+  assert.equal(validateVerifyInput('enrich_company',
+    { domain: 'acme.com', company_name: 42 }).ok, false);
+  assert.equal(validateVerifyInput('enrich_company',
+    { domain: 'acme.com', company_name: '   ' }).ok, false);
+
+  const db = makeD1();
+  const env = localEnv(db);
+  const calls = { doh: [], facilitator: [], homepage: [], rdap: [] };
+  const op = verifyOperationById('enrich_company');
+  const res = await handleVerifyPaid(
+    paidRequest(op, { domain: 'acme.com', company_name: 'x'.repeat(201) }, 'nonce-wikidata-toolong'),
+    env, op, { fetchFn: makeWikidataFetch('match', calls), origin: ORIGIN, skipRateLimit: true });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).charged, false);
+  assert.equal(calls.facilitator.length, 0, 'facilitator never called for malformed company_name');
+
+  // Paid delivery with company_name at the below-market 0.008 price.
+  const okRes = await handleVerifyPaid(
+    paidRequest(op, { domain: 'acme.com', company_name: 'Acme Inc' }, 'nonce-wikidata-ok'),
+    env, op, { fetchFn: makeWikidataFetch('match', calls), origin: ORIGIN, skipRateLimit: true });
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.price_usdc, 0.008);
+  assert.equal(okBody.result.wikidata.matched_entity.id, 'Q100');
+  assert.equal(okBody.result.wikidata.is_verified, false);
+  assert.deepEqual(calls.facilitator.filter((c) => c.path === '/settle').map((c) => c.amount), ['8000']);
+});
+
+test('wikidata merge: discovery surfaces describe the unverified block at the below-market price', () => {
+  const op = verifyOperationById('enrich_company');
+  assert.equal(op.price_usdc, 0.008);
+  assert.match(op.summary, /Wikidata/);
+  assert.match(op.summary, /unverified/);
+  assert.match(VERIFY_DESCRIPTION, /Wikidata/);
+  assert.deepEqual(op.input_schema.required, ['domain']);
+  assert.equal(op.input_schema.properties.company_name.maxLength, 200);
+  assert.ok(op.input_schema.properties.company_name.description);
+  const tool = MCP_TOOLS.find((entry) => entry.name === 'enrich_company');
+  assert.match(tool.description, /Wikidata/);
+  assert.equal(tool.inputSchema.properties.company_name.maxLength, 200);
 });
