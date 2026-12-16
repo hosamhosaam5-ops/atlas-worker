@@ -15,7 +15,7 @@ import {
 import {
   VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, VERIFY_DESCRIPTION, verifyOperationById,
   verifyRequirements, verifyPaymentInfo, verifyOpenApiPaths,
-  verifyMcpPaymentInstructions, publicVerifySummary, verifyAgentSkill,
+  verifyMcpPaymentInstructions, publicVerifySummary, verifyAgentSkill, withOpenApiResponseSchemas,
 } from '../src/verify/catalog.js';
 import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from '../src/verify/handler.js';
 import { buildCatalog, ensureGrowthAssets, getGrowthAsset } from '../src/autonomy/p2.js';
@@ -756,4 +756,21 @@ test('wikidata merge: discovery surfaces describe the unverified block at the be
   const tool = MCP_TOOLS.find((entry) => entry.name === 'enrich_company');
   assert.match(tool.description, /Wikidata/);
   assert.equal(tool.inputSchema.properties.company_name.maxLength, 200);
+});
+
+test('openapi response schemas: every verify operation response carries a JSON schema', () => {
+  const doc = withOpenApiResponseSchemas({ paths: verifyOpenApiPaths(ORIGIN, WALLET) });
+  let saw402 = false;
+  for (const pathItem of Object.values(doc.paths)) {
+    for (const op of Object.values(pathItem)) {
+      for (const [status, response] of Object.entries(op.responses)) {
+        assert.ok(response.content?.['application/json']?.schema, `missing schema for ${status}`);
+        if (status === '402') {
+          saw402 = true;
+          assert.ok(response.content['application/json'].schema.properties.accepts, '402 schema has accepts');
+        }
+      }
+    }
+  }
+  assert.equal(saw402, true);
 });
