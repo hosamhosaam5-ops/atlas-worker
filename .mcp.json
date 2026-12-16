@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "atlas": {
+      "type": "http",
+      "url": "https://atlas-worker.hosamhosaam5.workers.dev/mcp/public"
+    }
+  }
+}
