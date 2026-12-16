@@ -1,0 +1,328 @@
+// Public, unauthenticated MCP endpoint: POST /mcp/public (CEO cycle
+// 2026-12-16, Official MCP Registry discovery).
+//
+// This is deliberately separate from the founder MCP at /mcp, which stays
+// OAuth-gated (Cloudflare Access) with read/write/execute tools. Nothing
+// here can read or write ATLAS state: this module receives no DB handle,
+// exposes only free/informational tools, and paid tools return x402
+// payment instructions/challenge data only — they never execute paid
+// work, settle payment, or store inputs.
+//
+// Transport: stateless streamable HTTP (JSON responses, no SSE stream,
+// no session id). GET/DELETE return 405 per the MCP spec for servers
+// that do not offer a server-initiated stream. Rate-limited and
+// body-capped like the other unauthenticated routes (/preview).
+
+import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited, rateLimit } from '../core/http-limits.js';
+import { OFFER_PRODUCT_ID, PAID_TIERS, publicOfferSummary, tierById } from '../core/offer.js';
+import { BASE_NETWORK, BASE_USDC_CONTRACT, usdcToBaseUnits } from '../core/money.js';
+import { buildPreview, PREVIEW_MAX_INPUT_ROWS, PREVIEW_MAX_ROWS_RETURNED } from '../human/preview.js';
+import {
+  VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById,
+  publicVerifySummary, verifyMcpPaymentInstructions,
+} from '../verify/catalog.js';
+import {
+  validateVerifyInput, verifyEmailsBatch, verifyDomain,
+  truncateEmailResult, truncateDomainProfile, VERIFY_LIMITS,
+} from '../verify/engine.js';
+
+export const PUBLIC_MCP_PATH = '/mcp/public';
+export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
+  name: 'io.github.hosamhosaam5-ops/atlas',
+  title: 'ATLAS',
+  version: '1.0.0',
+});
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
+
+const readOnly = (openWorldHint) => ({
+  readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint,
+});
+
+export const PUBLIC_MCP_TOOLS = Object.freeze([
+  {
+    name: 'atlas_catalog',
+    title: 'ATLAS catalog and pricing',
+    description: 'ATLAS products, honest ACTIVE/PAUSED state, tier/per-call pricing in USDC on Base via x402, free-preview limits, and endpoint URLs. Free and informational; nothing is charged or stored.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: readOnly(false),
+  },
+  {
+    name: 'atlas_preview_qa',
+    title: 'Free CSV pre-import QA preview',
+    description: 'Free deterministic pre-import QA preview over CSV text: audit report + change log for up to 100 rows, cleaned output truncated to the first 10 rows, nothing stored. Full cleaned file uses the paid x402 tiers (trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows).',
+    inputSchema: {
+      type: 'object', required: ['csv'], additionalProperties: false,
+      properties: { csv: { type: 'string', minLength: 1, description: 'CSV text including a header row; at most 100 data rows.' } },
+    },
+    annotations: readOnly(false),
+  },
+  {
+    name: 'atlas_verify_preview',
+    title: 'Free email/domain verification preview',
+    description: 'Free ATLAS Verify preview: up to 10 emails or 1 domain, truncated evidence (verdict/score/reasons), nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        emails: { type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string', maxLength: 254 } },
+        domain: { type: 'string', maxLength: 253 },
+      },
+    },
+    annotations: readOnly(true),
+  },
+  {
+    name: 'atlas_data_qa_x402',
+    title: 'Data QA paid-tier x402 instructions',
+    description: 'Payment instructions and the exact x402 v2 challenge for the paid pre-import QA tiers (trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows). MCP does not settle payment or run the paid job; call the HTTP endpoint with PAYMENT-SIGNATURE. Returns do_not_pay while the offer is paused.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: { tier: { type: 'string', enum: ['trial', 'agent', 'standard'], description: 'Optional: narrow the challenge to one tier.' } },
+    },
+    annotations: readOnly(false),
+  },
+  ...VERIFY_OPERATIONS.map((op) => ({
+    name: 'atlas_' + op.id,
+    title: 'ATLAS Verify ' + op.id + ' x402 instructions',
+    description: 'Payment instructions and the exact x402 v2 challenge for ' + op.id + ' (' + op.price_usdc + ' USDC per call, POST ' + op.path + '). ' + op.summary + '. MCP does not settle payment or execute the paid operation; call the HTTP endpoint with PAYMENT-SIGNATURE. Malformed input is refused before settlement and never charged. Returns do_not_pay while ATLAS Verify is paused.',
+    inputSchema: op.input_schema,
+    annotations: readOnly(false),
+  })),
+]);
+
+export const PUBLIC_MCP_TOOL_NAMES = Object.freeze(PUBLIC_MCP_TOOLS.map((t) => t.name));
+
+function catalogResult({ origin, qaActive, verifyActive }) {
+  return {
+    ok: true,
+    provider: 'ATLAS',
+    public_mcp_endpoint: origin + PUBLIC_MCP_PATH,
+    note: 'This public MCP endpoint is free and informational (previews + catalog + x402 payment instructions). Paid work runs on the x402 HTTP endpoints below; MCP never settles payment. The founder/operator MCP at ' + origin + '/mcp is OAuth-gated and is not a public tool surface.',
+    offer: publicOfferSummary({ active: qaActive, origin }),
+    verify: publicVerifySummary({ active: verifyActive, origin }),
+    endpoints: {
+      public_mcp: origin + PUBLIC_MCP_PATH,
+      agent_card: origin + '/.well-known/agent-card.json',
+      a2a: origin + '/a2a',
+      catalog: origin + '/catalog.json',
+      openapi: origin + '/openapi.json',
+      x402_discovery: origin + '/.well-known/x402',
+      llms_txt: origin + '/llms.txt',
+      data_qa_preview: origin + '/preview',
+      data_qa_x402: origin + '/x402/' + OFFER_PRODUCT_ID,
+      verify_preview: origin + VERIFY_PREVIEW.path,
+      demand_status: origin + '/demand/status',
+    },
+  };
+}
+
+function dataQaPaymentInstructions({ origin, qaActive, wallet, tierId }) {
+  if (!qaActive) {
+    return {
+      ok: false, error: 'OFFER_NOT_ACTIVE', product_id: OFFER_PRODUCT_ID, do_not_pay: true,
+      message: 'The ATLAS data-QA paid offer is paused; do not submit payment. The free preview (atlas_preview_qa tool or POST ' + origin + '/preview) still works.',
+      preview_endpoint: origin + '/preview',
+    };
+  }
+  const requested = tierId ? tierById(tierId) : null;
+  if (tierId && (!requested || !requested.paid)) {
+    return { ok: false, error: 'UNKNOWN_TIER', tiers: PAID_TIERS.map((t) => t.id), charged: false };
+  }
+  const tiers = requested ? [requested] : PAID_TIERS;
+  const endpoint = origin + '/x402/' + OFFER_PRODUCT_ID;
+  return {
+    ok: true,
+    payment_required: true,
+    product_id: OFFER_PRODUCT_ID,
+    endpoint,
+    method: 'POST',
+    tiers: tiers.map((t) => ({
+      id: t.id, price_usdc: t.price_usdc, max_rows: t.max_rows, per_customer_limit: t.per_customer_limit,
+    })),
+    challenge: {
+      x402Version: 2,
+      error: 'PAYMENT-SIGNATURE header is required',
+      resource: {
+        url: endpoint,
+        description: 'ATLAS deterministic pre-import QA: audit report + cleaned file + change log, delivered in the API/A2A response. Tiers: trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows.',
+        mimeType: 'application/json',
+        serviceName: 'ATLAS',
+        tags: ['data', 'qa', 'pre-import', 'ai-agent'],
+      },
+      accepts: tiers.map((t) => ({
+        scheme: 'exact', network: BASE_NETWORK,
+        amount: String(usdcToBaseUnits(t.price_usdc)),
+        asset: BASE_USDC_CONTRACT, payTo: wallet, maxTimeoutSeconds: 300,
+        extra: { name: 'USDC', version: '2', tier_id: t.id, max_rows: t.max_rows, per_customer_limit: t.per_customer_limit },
+      })),
+      extensions: {},
+    },
+    instructions: 'GET ' + endpoint + ' returns this 402 challenge. POST one CSV/XLSX file (multipart file_upload, or JSON {file_name, file_base64}; client_email required for the trial tier only) with header PAYMENT-SIGNATURE (base64 x402 v2 payment payload) for the exact tier amount. Delivery is the immediate API response plus order-status lookup; email delivery is not promised. MCP does not settle payment.',
+  };
+}
+
+async function callPublicTool(name, args, ctx) {
+  const { origin, qaActive, verifyActive, wallet, fetchFn } = ctx;
+  if (name === 'atlas_catalog') return catalogResult(ctx);
+  if (name === 'atlas_preview_qa') {
+    if (typeof args?.csv !== 'string' || args.csv.length === 0) {
+      return { ok: false, error: 'CSV_REQUIRED', message: 'Provide a non-empty "csv" string (header row + up to ' + PREVIEW_MAX_INPUT_ROWS + ' data rows).', charged: false };
+    }
+    let preview;
+    try {
+      preview = buildPreview(args.csv);
+    } catch (e) {
+      const code = String(e?.code || 'CSV_INVALID');
+      return {
+        ok: false, error: code, charged: false,
+        message: code === 'ROW_LIMIT_EXCEEDED'
+          ? 'Free preview QA accepts at most ' + PREVIEW_MAX_INPUT_ROWS + ' data rows; larger files use a paid tier (see atlas_data_qa_x402).'
+          : 'The submitted CSV could not be parsed; check headers, quoting, and row widths.',
+      };
+    }
+    return {
+      ok: true, tier: 'preview', price_usdc: 0, stored: false,
+      offer_status: qaActive ? 'ACTIVE' : 'PAUSED',
+      message: 'Free preview: QA audit up to ' + PREVIEW_MAX_INPUT_ROWS + ' rows, first ' + PREVIEW_MAX_ROWS_RETURNED + ' cleaned rows only, nothing stored.'
+        + (qaActive
+          ? ' Full cleaned file + audit report + change log via the x402 tiers (atlas_data_qa_x402).'
+          : ' Paid checkout is PAUSED — do not submit payment.'),
+      ...preview,
+      offer: publicOfferSummary({ active: qaActive, origin }),
+    };
+  }
+  if (name === 'atlas_verify_preview') {
+    const validation = validateVerifyInput('preview', args ?? {});
+    if (!validation.ok) return { ok: false, ...validation, charged: false };
+    const paidHint = {
+      paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
+      note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence; see the atlas_verify_* / atlas_enrich_company tools for x402 instructions.',
+    };
+    if (validation.input.emails) {
+      const { results, summary } = await verifyEmailsBatch(fetchFn, validation.input.emails);
+      return {
+        ok: true, preview: true, stored: false,
+        results: results.map(truncateEmailResult),
+        summary: { total: summary.total, accept: summary.accept, review: summary.review, reject: summary.reject },
+        ...paidHint,
+      };
+    }
+    const profile = await verifyDomain(fetchFn, validation.input.domain);
+    return { ok: true, preview: true, stored: false, profile: truncateDomainProfile(profile), ...paidHint };
+  }
+  if (name === 'atlas_data_qa_x402') {
+    return dataQaPaymentInstructions({ origin, qaActive, wallet, tierId: args?.tier });
+  }
+  const verifyOp = name.startsWith('atlas_') ? verifyOperationById(name.slice('atlas_'.length)) : null;
+  if (verifyOp) {
+    const validation = validateVerifyInput(verifyOp.id, args ?? {});
+    if (!validation.ok) return { ok: false, ...validation, charged: false };
+    return verifyMcpPaymentInstructions(origin, verifyOp, { active: verifyActive, wallet });
+  }
+  return null; // unknown tool — caller maps to JSON-RPC -32602
+}
+
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'content-type, mcp-protocol-version, mcp-session-id',
+  'access-control-expose-headers': 'MCP-Protocol-Version',
+};
+
+// Stateless public MCP handler. `qaActive`/`verifyActive` must come from
+// the existing product/readiness gates; `wallet` is the public x402 payTo
+// address (already published in every 402 challenge). No DB, no secrets.
+export async function handlePublicMcp(request, {
+  origin = '', qaActive = false, verifyActive = false, wallet = '',
+  fetchFn = fetch, skipRateLimit = false,
+} = {}) {
+  const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS_HEADERS, ...headers },
+  });
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (request.method !== 'POST') {
+    // No server-initiated SSE stream on this stateless endpoint.
+    return json({
+      jsonrpc: '2.0', id: null,
+      error: { code: -32000, message: 'Method Not Allowed: POST JSON-RPC to this stateless streamable-HTTP MCP endpoint.' },
+      server: PUBLIC_MCP_SERVER_INFO, endpoint: origin + PUBLIC_MCP_PATH,
+      transport: 'streamable-http', stateless: true, auth: 'none (public free tools only)',
+      tools: PUBLIC_MCP_TOOL_NAMES,
+    }, 405, { Allow: 'POST, OPTIONS' });
+  }
+  if (!skipRateLimit) {
+    const limited = rateLimit(request, { bucket: 'public-mcp', limit: 30, windowMs: 60_000 });
+    if (limited) return limited;
+  }
+  const tooBig = contentLengthPreReject(request, BODY_LIMITS.preview);
+  if (tooBig) return tooBig;
+  let msg;
+  try {
+    const bytes = await readBodyLimited(request, BODY_LIMITS.preview);
+    msg = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) {
+    if (e instanceof BodyTooLargeError) {
+      return json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'REQUEST_BODY_TOO_LARGE', data: { max_bytes: e.max_bytes } } }, 413);
+    }
+    return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+  }
+  const headerVersion = request.headers.get('mcp-protocol-version');
+  const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(headerVersion)
+    ? headerVersion : LATEST_PROTOCOL_VERSION;
+  const versionHeader = { 'MCP-Protocol-Version': protocolVersion };
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } }, 400, versionHeader);
+  }
+  const isNotification = !Object.prototype.hasOwnProperty.call(msg, 'id');
+  if (isNotification) {
+    // notifications/initialized and any other client notification: accept.
+    return new Response(null, { status: 202, headers: { ...CORS_HEADERS, ...versionHeader } });
+  }
+  const id = msg.id;
+  const result = (payload) => json({ jsonrpc: '2.0', id, result: payload }, 200, versionHeader);
+  const rpcError = (code, message) => json({ jsonrpc: '2.0', id, error: { code, message } }, 200, versionHeader);
+
+  if (msg.method === 'initialize') {
+    const requested = msg.params?.protocolVersion;
+    const negotiated = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : LATEST_PROTOCOL_VERSION;
+    return json({
+      jsonrpc: '2.0', id,
+      result: {
+        protocolVersion: negotiated,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: PUBLIC_MCP_SERVER_INFO,
+        instructions: 'ATLAS public MCP: free CSV pre-import QA preview (atlas_preview_qa), free email/domain verification preview (atlas_verify_preview), catalog/pricing (atlas_catalog), and x402 payment instructions for paid tiers. Paid work runs on the x402 HTTP endpoints; this endpoint never charges, settles payment, or stores inputs.',
+      },
+    }, 200, { 'MCP-Protocol-Version': negotiated });
+  }
+  if (msg.method === 'ping') return result({});
+  if (msg.method === 'tools/list') return result({ tools: PUBLIC_MCP_TOOLS });
+  if (msg.method !== 'tools/call') return rpcError(-32601, 'Method not found');
+
+  const name = msg.params?.name;
+  const args = (msg.params?.arguments && typeof msg.params.arguments === 'object' && !Array.isArray(msg.params.arguments))
+    ? msg.params.arguments : {};
+  if (typeof name !== 'string' || !PUBLIC_MCP_TOOL_NAMES.includes(name)) {
+    return rpcError(-32602, 'Unknown tool');
+  }
+  // Preview tools do real (bounded) work: same 10/min budget as the HTTP
+  // free-preview routes, on top of the endpoint-wide limiter.
+  if (!skipRateLimit && (name === 'atlas_preview_qa' || name === 'atlas_verify_preview')) {
+    const limited = rateLimit(request, { bucket: 'public-mcp-preview', limit: 10, windowMs: 60_000 });
+    if (limited) return limited;
+  }
+  let out;
+  try {
+    out = await callPublicTool(name, args, { origin, qaActive, verifyActive, wallet, fetchFn });
+  } catch {
+    // Never leak internals to unauthenticated callers.
+    return result({ isError: true, content: [{ type: 'text', text: 'TOOL_EXECUTION_FAILED' }] });
+  }
+  if (out === null) return rpcError(-32602, 'Unknown tool');
+  const isError = out.ok === false;
+  return result({
+    content: [{ type: 'text', text: JSON.stringify(out) }],
+    structuredContent: out,
+    ...(isError ? { isError: true } : {}),
+  });
+}

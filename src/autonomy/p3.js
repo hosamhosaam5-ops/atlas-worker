@@ -45,6 +45,7 @@ export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_
     preview_endpoint: origin + '/preview',
     protocols: {
       mcp: origin + '/mcp',
+      mcp_public: origin + '/mcp/public',
       a2a: origin + '/a2a',
       x402_requirements: origin + '/x402/' + encodeURIComponent(product_id)
     },

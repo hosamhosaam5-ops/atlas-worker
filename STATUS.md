@@ -1,9 +1,10 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-16 (CEO launch: tiered x402, direct API delivery,
-confirmation-depth recovery, discovery completeness, demand-window MCP
-tool, Clean v1 retirement config, migration 0011 — branch
-`ceo-launch-2026-12-16`, not yet deployed at time of writing).
+Last updated: 2026-12-16 (CEO launch deployed to production at git_sha
+`6e014b9`: tiered x402 QA + ATLAS Verify ACTIVE, Clean v1 retired,
+demand window RUNNING to 2026-12-29, qualified 0, zero sales/revenue.
+Public MCP endpoint `/mcp/public` + Official MCP Registry `server.json`
+added on branch `ceo-public-mcp-registry`, pending merge/deploy).
 If another document disagrees with this file, this file wins until it is updated.
 Sections below "Deploy" are historical record; where they conflict with
 this launch section, this section wins.
@@ -22,11 +23,12 @@ evidence, market the company and get clients until real revenue. See
 
 ## Honest state today
 
-- **Production before this branch:** deployed git_sha `72f2694`
-  (2026-12-15 evening; migrations 0008/0009/0010 applied, Telegram
-  removed, email MOCK). Live `/demand/status` on 2026-12-16:
-  `offer_active:true`, `discovery_live:true`, window `NOT_STARTED`,
-  qualified 0. Zero proven sales/revenue claimed anywhere.
+- **Production:** deployed git_sha `6e014b9` (2026-12-16 CEO launch;
+  migrations 0011/0012 applied, Telegram removed, email MOCK, Clean v1
+  retired). Products are **ACTIVE**: data-QA tiers and ATLAS Verify
+  paid operations are purchasable via x402. Demand window is RUNNING
+  (started 2026-12-16, ends 2026-12-29) with qualified 0 so far.
+  Zero proven sales/revenue claimed anywhere.
 - **One official offer** (`src/core/offer.js`): free preview (QA audit
   ≤100 rows, cleaned output truncated to 10 rows, nothing stored),
   trial 0.01 USDC ≤200 rows **once per customer** (email AND payer
@@ -48,16 +50,21 @@ evidence, market the company and get clients until real revenue. See
   with tier pricing, `/llms.txt`, `/sitemap.xml`, catalog/commerce
   fixed-tier pricing with `order_endpoint` = x402 route (no
   FOUNDER_QUOTE, no MOCK_ONLY while live). GET/HEAD on the paid route
-  returns the tiered 402 challenge when active.
-- **Clean v1 retired in config:** `CLEAN_V1_RETIRED="true"` in
-  `wrangler.clean-v1.toml`; 410 wording points at the live official
-  offer. Takes effect when the clean-v1 worker is redeployed.
-- **Demand window:** 14d/3/2/1 criterion; starts only via founder-gated
-  MCP `start_demand_window` when discovery is live (refuses otherwise);
-  scan inserts populate `intent`. Window had NOT started as of the
-  2026-12-16 mandate check.
+  returns the tiered 402 challenge when active. Public MCP at
+  `POST /mcp/public` (unauthenticated, stateless streamable HTTP; free
+  catalog/preview tools + x402 instructions only, no DB access) for
+  Official MCP Registry discovery via repo-root `server.json`
+  (`io.github.hosamhosaam5-ops/atlas`); the founder MCP at `/mcp`
+  stays OAuth-gated and unchanged.
+- **Clean v1 retired:** `CLEAN_V1_RETIRED="true"` in
+  `wrangler.clean-v1.toml`, redeployed 2026-12-16; its routes return
+  410 pointing at the live official offer.
+- **Demand window:** 14d/3/2/1 criterion; started 2026-12-16 via
+  founder-gated MCP `start_demand_window` after discovery went live,
+  RUNNING to 2026-12-29, qualified 0 at last check; scan inserts
+  populate `intent`.
 
-## Launch activation steps (exact, in order)
+## Launch activation steps (completed 2026-12-16; kept as record)
 
 1. Apply migration `0011_ceo_launch_trial_claims.sql` to production D1
    (PRAGMA preflight for `payer_wallet`, Time Travel bookmark first).
