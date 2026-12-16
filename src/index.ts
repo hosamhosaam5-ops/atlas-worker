@@ -81,7 +81,7 @@ import { handlePublicMcp, PUBLIC_MCP_PATH } from './mcp/public.js';
 import { getDemandStatus, startDemandWindow } from './autonomy/demand-status.js';
 // ATLAS Verify (2026-12-16): email/domain verification + company enrichment.
 // @ts-ignore
-import { VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById, verifyOperationByPath, publicVerifySummary, verifyMcpPaymentInstructions, verifyOpenApiPaths } from './verify/catalog.js';
+import { VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById, verifyOperationByPath, publicVerifySummary, verifyMcpPaymentInstructions, verifyOpenApiPaths, withOpenApiResponseSchemas } from './verify/catalog.js';
 // @ts-ignore
 import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from './verify/handler.js';
 // @ts-ignore
@@ -445,7 +445,7 @@ export default {
         tiers: PAID_TIERS.map((tier:any) => ({ id: tier.id, price_usdc: tier.price_usdc, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit })),
         accepts,
       };
-      return json({
+      return json(withOpenApiResponseSchemas({
         openapi: "3.1.0",
         info: {
           title: verifyActive && qaActive ? "ATLAS API: Pre-Import Data QA + Verify" : verifyActive ? "ATLAS Verify API" : "ATLAS Pre-Import Data QA API",
@@ -513,13 +513,14 @@ export default {
           } : {}),
           ...(verifyActive ? verifyOpenApiPaths(origin, wallet) : {}),
         }
-      });
+      }));
     }
     if (pathname === "/llms.txt" && request.method === "GET") {
       if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.008 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\nPublic MCP (free tools: catalog, previews, x402 instructions): " + origin + PUBLIC_MCP_PATH + "\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
       await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"llms.txt");
       return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
+    if ((pathname === "/favicon.ico" || pathname === "/favicon.svg") && request.method === "GET") return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0b1220"/><text x="32" y="44" font-family="Arial,sans-serif" font-size="36" font-weight="bold" fill="#f5c518" text-anchor="middle">A</text></svg>', {headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
     if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /catalog.json\nAllow: /llms.txt\nDisallow: /dev/\nDisallow: /bridge/\nDisallow: /webhook/\n", {headers:{"content-type":"text/plain"}});
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/sitemap.xml" && request.method === "GET") {
