@@ -37,7 +37,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     request_example: { email: 'jane@acme.com' },
     input_schema: {
       type: 'object', required: ['email'], additionalProperties: false,
-      properties: { email: { type: 'string', format: 'email', maxLength: 254 } },
+      properties: { email: { type: 'string', format: 'email', maxLength: 254, description: 'The single email address to verify (syntax, classification, MX/SPF/DMARC evidence).' } },
     },
   }),
   Object.freeze({
@@ -54,7 +54,8 @@ export const VERIFY_OPERATIONS = Object.freeze([
       properties: {
         emails: {
           type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.batch_max_emails,
-          items: { type: 'string', maxLength: 254 },
+          items: { type: 'string', maxLength: 254, description: 'One email address to verify.' },
+          description: 'Up to 100 email addresses to verify in one call; domains are deduplicated.',
         },
       },
     },
@@ -70,7 +71,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     request_example: { domain: 'acme.com' },
     input_schema: {
       type: 'object', required: ['domain'], additionalProperties: false,
-      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'] } },
+      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Domain name to profile (e.g. acme.com), without scheme or path.' } },
     },
   }),
   Object.freeze({
@@ -84,7 +85,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     request_example: { domain: 'acme.com' },
     input_schema: {
       type: 'object', required: ['domain'], additionalProperties: false,
-      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'] } },
+      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Company domain to enrich from public sources (e.g. acme.com), without scheme or path.' } },
     },
   }),
 ]);
