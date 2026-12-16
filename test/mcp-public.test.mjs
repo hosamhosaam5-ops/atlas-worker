@@ -213,7 +213,9 @@ test('server.json matches the public endpoint for the Official MCP Registry', ()
   assert.equal(server.$schema, 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
   assert.equal(server.name, 'io.github.hosamhosaam5-ops/atlas');
   assert.ok(server.description.length <= 100);
-  assert.equal(server.version, '1.0.0');
+  assert.equal(server.version, '1.0.1');
+  assert.equal(server.icons.length, 1);
+  assert.match(server.icons[0].src, /^https:\/\//);
   assert.equal(server.repository.url, 'https://github.com/hosamhosaam5-ops/atlas-worker');
   assert.equal(server.websiteUrl, 'https://atlas-worker.hosamhosaam5.workers.dev');
   assert.deepEqual(server.remotes, [{
@@ -229,4 +231,13 @@ test('index routes /mcp/public publicly and keeps founder /mcp OAuth-gated', () 
   assert.match(index, /apiRoute: "\/mcp"/);
   assert.match(index, /pathname === "\/mcp" \|\| pathname === "\/authorize"/);
   assert.ok(index.indexOf('pathname === PUBLIC_MCP_PATH') < index.indexOf('return mcpOAuth.fetch'));
+});
+
+test('every public MCP tool argument is described (directory quality)', () => {
+  for (const tool of PUBLIC_MCP_TOOLS) {
+    for (const [name, prop] of Object.entries(tool.inputSchema.properties || {})) {
+      assert.ok(prop.description, tool.name + '.' + name + ' needs a description');
+      if (prop.type === 'array') assert.ok(prop.items.description, tool.name + '.' + name + '[] needs a description');
+    }
+  }
 });
