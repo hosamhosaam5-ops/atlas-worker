@@ -114,7 +114,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'verify_email') return verifyEmail(fetchFn, input.email, { auth: true });
   if (operation.id === 'verify_emails_batch') return verifyEmailsBatch(fetchFn, input.emails);
   if (operation.id === 'verify_domain') return verifyDomain(fetchFn, input.domain);
-  if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain);
+  if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain, { companyName: input.company_name });
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -123,7 +123,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'verify_emails_batch') return { operation: operation.id, ...result.summary };
   if (operation.id === 'verify_email') return { operation: operation.id, verdict: result.verdict };
   if (operation.id === 'verify_domain') return { operation: operation.id, mail_readiness: result.mail_readiness };
-  return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true };
+  return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
 async function recordVerifyLedger(db, { orderId, txHash, operation, payerWallet, status, summary }) {

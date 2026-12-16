@@ -14,3 +14,5 @@ CEO deploy retry 2026-12-16: clean-v1 trigger marker corrected to approved RUN s
 CEO public MCP deploy 2026-12-16: deploy merged main (public MCP /mcp/public + MCP Registry server.json) after full test suite; verify /health git_sha equals GITHUB_SHA and POST /mcp/public initialize/tools-list respond without auth while /mcp stays OAuth-gated.
 
 CEO discovery metadata deploy 2026-12-16: deploy merged main (public MCP tool-argument descriptions, server.json v1.0.1 icon, glama.json, llms-install.md) after full test suite; verify /health git_sha equals GITHUB_SHA. No pricing, payment, or data-handling change.
+
+CEO merge deploy 2026-12-16: deploy merged main (data-enrich-qa-agent Wikidata engine merged into ATLAS Verify enrich_company, repriced 0.008 USDC slightly below comparable market, optional company_name, source-attributed unverified block) after full test suite; verify /health git_sha equals GITHUB_SHA. No migration, no pricing change, no input storage change.

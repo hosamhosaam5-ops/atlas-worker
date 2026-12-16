@@ -13,7 +13,7 @@ batch verification is the agent-native wedge).
 | `verify_email` | `POST /v1/verify/email` | 0.002 USDC | `{"email":"jane@acme.com"}` |
 | `verify_emails_batch` | `POST /v1/verify/emails` | 0.04 USDC | `{"emails":[...up to 100]}` — domains deduplicated, summary counts |
 | `verify_domain` | `POST /v1/verify/domain` | 0.002 USDC | `{"domain":"acme.com"}` |
-| `enrich_company` | `POST /v1/enrich/company` | 0.01 USDC | `{"domain":"acme.com"}` |
+| `enrich_company` | `POST /v1/enrich/company` | 0.008 USDC | `{"domain":"acme.com"}` or `{"domain":"acme.com","company_name":"Acme Inc"}` |
 
 `GET`/`HEAD` on a paid endpoint returns the x402 v2 challenge
 (`PAYMENT-REQUIRED` header). `POST` needs a `PAYMENT-SIGNATURE` header
@@ -44,6 +44,23 @@ batch call (Workers subrequest budget). Addresses beyond that return
   `confidence`) and honest nulls. Sources: homepage (title/meta/OG/
   JSON-LD Organization/public contact links), DNS-over-HTTPS
   (Cloudflare, Google fallback), RDAP (rdap.org). Nothing is guessed.
+- `enrich_company` also returns a **`wikidata` block** (merged
+  2026-12-16 from `data-enrich-qa-agent`; see
+  `docs/wikidata-enrichment-merge.md`): a source-attributed,
+  explicitly **unverified** (`verification_status:
+  "source_attributed_unverified"`, `is_verified: false`) profile
+  returned only for one exact-label English organization match in
+  Wikidata. The lookup name is the optional `company_name` input
+  (≤200 chars, validated before settlement — malformed is never
+  charged), else the homepage-extracted company name (JSON-LD
+  Organization, else `og:site_name`). Fields are CEO name (P169) and
+  industry (P452), each with QID, property id, P854 reference URLs
+  and retrieval time; `match_confidence: "exact_label_match_only"`
+  describes the name match, not truth. No CEO email is sourced or
+  generated, and no CEO LinkedIn URL is returned (personal data,
+  excluded). No unique match or any Wikidata failure ⇒
+  `wikidata: null`; the block never overrides homepage/RDAP fields
+  and never fails a paid call. Priced 0.008 USDC, slightly below comparable ~0.01 USDC market offers (checked 2026-12-16).
 - **Inputs are not stored.** Only the settlement is recorded in
   `order_ledger` (tx hash, operation, amount, payer wallet, verdict
   counts) for revenue/reconciliation. The nonce claim in
@@ -109,6 +126,7 @@ operation for free.
 
 - `src/verify/catalog.js` — product/prices/discovery shapes (source of truth)
 - `src/verify/engine.js` — syntax, lists, typo, DoH, RDAP, homepage, verdicts, enrichment, input validation
+- `src/verify/wikidata.js` — source-attributed unverified Wikidata exact-label layer (merged from data-enrich-qa-agent)
 - `src/verify/lists.js` — bundled disposable/free/role lists (small, curated; absence proves nothing)
 - `src/verify/handler.js` — preview + paid HTTP flow, product gate, ledger recording
 - `src/core/x402-settle.js` — shared settlement (mirrors the data-QA route)

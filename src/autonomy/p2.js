@@ -104,7 +104,7 @@ export async function ensureGrowthAssets(db,origin){
     '',
     '## Commercial rule',
     ...(qaActive?['Fixed tier pricing, paid per file via x402 in USDC on Base. No quote is required: pick a tier amount from the 402 challenge and submit the file. Trial (0.01 USDC/200 rows) is once per customer (email and payer wallet); repeat trial purchases are refused before payment.']:[]),
-    ...(verifyActive?['ATLAS Verify is fixed per-operation pricing via x402 in USDC on Base: verify_email 0.002, verify_emails_batch (up to 100) 0.04, verify_domain 0.002, enrich_company 0.01. Malformed input is refused before settlement and never charged. Inputs are not stored.']:[]),
+    ...(verifyActive?['ATLAS Verify is fixed per-operation pricing via x402 in USDC on Base: verify_email 0.002, verify_emails_batch (up to 100) 0.04, verify_domain 0.002, enrich_company 0.008. Malformed input is refused before settlement and never charged. Inputs are not stored.']:[]),
     '',
     '## Current product',
     ...catalog.products.map(p=>'- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description),

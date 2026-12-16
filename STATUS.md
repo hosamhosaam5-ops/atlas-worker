@@ -5,6 +5,11 @@ Last updated: 2026-12-16 (CEO launch deployed to production at git_sha
 demand window RUNNING to 2026-12-29, qualified 0, zero sales/revenue.
 Public MCP endpoint `/mcp/public` + Official MCP Registry `server.json`
 added on branch `ceo-public-mcp-registry`, pending merge/deploy).
+2026-12-16 merge: `data-enrich-qa-agent`'s Wikidata engine merged into
+ATLAS Verify `enrich_company` (repriced 0.008 USDC, slightly below comparable ~0.01 market; source-attributed
+unverified block, optional `company_name`); atlas-worker is the single
+home and the old repo is retired/archived after deploy verification
+(see `docs/wikidata-enrichment-merge.md`). Zero sales/revenue.
 If another document disagrees with this file, this file wins until it is updated.
 Sections below "Deploy" are historical record; where they conflict with
 this launch section, this section wins.

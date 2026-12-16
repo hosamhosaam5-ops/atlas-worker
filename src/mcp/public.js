@@ -195,7 +195,7 @@ async function callPublicTool(name, args, ctx) {
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     const paidHint = {
       paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
-      note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence; see the atlas_verify_* / atlas_enrich_company tools for x402 instructions.',
+      note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence (enrich_company adds a source-attributed unverified Wikidata block); see the atlas_verify_* / atlas_enrich_company tools for x402 instructions.',
     };
     if (validation.input.emails) {
       const { results, summary } = await verifyEmailsBatch(fetchFn, validation.input.emails);

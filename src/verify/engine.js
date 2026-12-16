@@ -23,6 +23,7 @@ import {
   TYPO_TARGET_DOMAINS, RESERVED_DOMAINS, RESERVED_SUFFIXES,
 } from './lists.js';
 import { isPrivateHost } from '../mcp/browser-policy.js';
+import { fetchWikidataProfile, WIKIDATA_MAX_COMPANY_NAME_LENGTH } from './wikidata.js';
 
 export const VERIFY_LIMITS = Object.freeze({
   preview_max_emails: 10,
@@ -34,6 +35,7 @@ export const VERIFY_LIMITS = Object.freeze({
   batch_max_unique_domains: 40,
   max_email_length: 254,
   max_domain_length: 253,
+  max_company_name_length: WIKIDATA_MAX_COMPANY_NAME_LENGTH,
 });
 
 const DOH_ENDPOINTS = [
@@ -772,7 +774,16 @@ function field(value, source, confidence) {
     : { value, source, confidence };
 }
 
-export async function enrichCompany(fetchFn, rawDomain) {
+// enrich_company (0.008 USDC): homepage/DNS/RDAP profile plus a
+// source-attributed, explicitly unverified Wikidata block merged from
+// data-enrich-qa-agent (2026-12-16, src/verify/wikidata.js). The
+// Wikidata lookup uses the caller's optional company_name, else the
+// homepage-extracted company name (JSON-LD Organization, else
+// og:site_name — never the page title, which is rarely a bare name).
+// No unique exact-label match or any Wikidata failure => wikidata:
+// null; it never overrides homepage/RDAP fields and never throws
+// after settlement.
+export async function enrichCompany(fetchFn, rawDomain, { companyName = null } = {}) {
   const domain = normalizeDomain(rawDomain);
   if (!domain) return null;
   const reserved = isReservedDomain(domain);
@@ -830,6 +841,21 @@ export async function enrichCompany(fetchFn, rawDomain) {
       ? field(page.logo_url, 'homepage_og_image', 'low')
       : field(null);
 
+  const requestedName = typeof companyName === 'string' && companyName.trim()
+    ? companyName.trim() : null;
+  const homepageName = org?.name || page?.site_name || null;
+  const wikidataQueryName = requestedName || homepageName;
+  const wikidataQuerySource = requestedName
+    ? 'request_company_name'
+    : org?.name ? 'homepage_json_ld' : page?.site_name ? 'homepage_og_site_name' : null;
+  let wikidata = null;
+  if (wikidataQueryName && wikidataQueryName.length <= VERIFY_LIMITS.max_company_name_length) {
+    try {
+      const profile = await fetchWikidataProfile(wikidataQueryName, { fetchImpl: fetchFn });
+      if (profile) wikidata = { ...profile, queried_name_source: wikidataQuerySource };
+    } catch { wikidata = null; /* upstream failure => honest null block, paid call still delivers */ }
+  }
+
   return {
     domain,
     company: {
@@ -863,7 +889,8 @@ export async function enrichCompany(fetchFn, rawDomain) {
     homepage: homepage
       ? { fetched: homepage.ok, http_status: homepage.status, final_url: homepage.final_url, error: homepage.error }
       : { fetched: false, http_status: null, final_url: null, error: reserved ? 'RESERVED_DOMAIN_NOT_FETCHED' : 'HOMEPAGE_UNREACHABLE' },
-    provenance_note: 'Every non-null field names its public source. Null means the public sources checked (homepage, DNS, RDAP) did not publish it — it is never guessed.',
+    wikidata,
+    provenance_note: 'Every non-null field names its public source. Null means the public sources checked (homepage, DNS, RDAP) did not publish it — it is never guessed. The wikidata block (when non-null) is source-attributed and unverified (is_verified: false): an exact-label Wikidata match with per-field QID/property/reference provenance; it never overrides homepage/RDAP fields, and null means no unique exact-label organization match or the lookup failed.',
   };
 }
 
@@ -936,7 +963,26 @@ export function validateVerifyInput(operationId, body) {
         message: 'Not charged: the domain is not a syntactically valid public domain name.',
       });
     }
-    return { ok: true, input: { domain } };
+    if (operationId === 'verify_domain') return { ok: true, input: { domain } };
+    // Optional company_name for the Wikidata exact-label lookup,
+    // validated here, BEFORE settlement: malformed is never charged.
+    let companyName = null;
+    if (body.company_name !== undefined && body.company_name !== null) {
+      if (typeof body.company_name !== 'string' || !body.company_name.trim()) {
+        return fail('COMPANY_NAME_INVALID', {
+          message: 'Not charged: company_name, when sent, must be a non-empty string.',
+        });
+      }
+      if (body.company_name.trim().length > VERIFY_LIMITS.max_company_name_length) {
+        return fail('COMPANY_NAME_TOO_LONG', {
+          max_company_name_length: VERIFY_LIMITS.max_company_name_length,
+          message: 'Not charged: company_name must be at most '
+            + VERIFY_LIMITS.max_company_name_length + ' characters.',
+        });
+      }
+      companyName = body.company_name.trim();
+    }
+    return { ok: true, input: { domain, company_name: companyName } };
   }
   if (operationId === 'preview') {
     const hasEmails = body.emails !== undefined;

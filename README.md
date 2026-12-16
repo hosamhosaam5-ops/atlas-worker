@@ -52,7 +52,7 @@ instructions for the paid tiers. No account or API key.
 | Verify one email | `POST /v1/verify/email` | 0.002 USDC |
 | Verify up to 100 emails | `POST /v1/verify/emails` | 0.04 USDC |
 | Verify one domain | `POST /v1/verify/domain` | 0.002 USDC |
-| Enrich company by domain | `POST /v1/enrich/company` | 0.01 USDC |
+| Enrich company by domain (+ unverified Wikidata block, optional `company_name`) | `POST /v1/enrich/company` | 0.008 USDC |
 
 Discovery: [`/.well-known/x402`](https://atlas-worker.hosamhosaam5.workers.dev/.well-known/x402),
 [`/openapi.json`](https://atlas-worker.hosamhosaam5.workers.dev/openapi.json),
@@ -74,7 +74,10 @@ the same response.
 - `src/verify/` — ATLAS Verify: email/domain verification + public company
   enrichment (`POST /v1/preview` free; paid per call via x402 — see
   [docs/atlas-verify.md](docs/atlas-verify.md); fail-closed until the
-  `atlas_verify_v1` product row is ACTIVE)
+  `atlas_verify_v1` product row is ACTIVE). `src/verify/wikidata.js` is
+  the source-attributed, explicitly unverified Wikidata layer merged
+  2026-12-16 from `data-enrich-qa-agent` (now retired/archived; one
+  home — see [docs/wikidata-enrichment-merge.md](docs/wikidata-enrichment-merge.md))
 - `src/data-cleaning/` — the official deterministic cleaning engine
 - `src/autonomy/` — demand scan, offers, agent commerce surfaces
 - `src/mcp/` — MCP server and Cloudflare Access authorization
