@@ -1,1 +1,25 @@
-{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json","description":"Free CSV QA + email/domain verify previews; x402 paid tiers for agents.","name":"io.github.hosamhosaam5-ops/atlas","remotes":[{"type":"streamable-http","url":"https://atlas-worker.hosamhosaam5.workers.dev/mcp/public"}],"repository":{"source":"github","url":"https://github.com/hosamhosaam5-ops/atlas-worker"},"title":"ATLAS","version":"1.0.0","websiteUrl":"https://atlas-worker.hosamhosaam5.workers.dev"}
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "description": "Free CSV QA + email/domain verify previews; x402 paid tiers for agents.",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/hosamhosaam5-ops/atlas-worker/main/assets/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "name": "io.github.hosamhosaam5-ops/atlas",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://atlas-worker.hosamhosaam5.workers.dev/mcp/public"
+    }
+  ],
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/hosamhosaam5-ops/atlas-worker"
+  },
+  "title": "ATLAS",
+  "version": "1.0.1",
+  "websiteUrl": "https://atlas-worker.hosamhosaam5.workers.dev"
+}
