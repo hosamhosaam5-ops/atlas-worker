@@ -19,6 +19,48 @@ cleaned output truncated to 10 rows, nothing stored), trial
 order-status lookup (email is MOCK and never promised); Clean v1 is
 retired in config (`CLEAN_V1_RETIRED="true"`).
 
+## Use ATLAS (no signup)
+
+Base URL: `https://atlas-worker.hosamhosaam5.workers.dev`
+
+**MCP (free preview tools)** — listed in the Official MCP Registry as
+`io.github.hosamhosaam5-ops/atlas`. Add the public remote server to any
+MCP client that supports streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "atlas": {
+      "type": "streamable-http",
+      "url": "https://atlas-worker.hosamhosaam5.workers.dev/mcp/public"
+    }
+  }
+}
+```
+
+The public MCP tools are read-only: service catalog, free CSV/XLSX QA
+preview (≤100 rows), free email/domain verify preview, and x402 payment
+instructions for the paid tiers. No account or API key.
+
+**Paid tiers (x402, USDC on Base, pay per call):**
+
+| Service | Endpoint | Price |
+| --- | --- | --- |
+| Data QA trial (≤200 rows, once per customer) | `POST /x402/atlas_ai_data_qa_v1?tier=trial` | 0.01 USDC |
+| Data QA agent (≤1,000 rows) | `POST /x402/atlas_ai_data_qa_v1?tier=agent` | 1 USDC |
+| Data QA standard (≤5,000 rows) | `POST /x402/atlas_ai_data_qa_v1?tier=standard` | 15 USDC |
+| Verify one email | `POST /v1/verify/email` | 0.002 USDC |
+| Verify up to 100 emails | `POST /v1/verify/emails` | 0.04 USDC |
+| Verify one domain | `POST /v1/verify/domain` | 0.002 USDC |
+| Enrich company by domain | `POST /v1/enrich/company` | 0.01 USDC |
+
+Discovery: [`/.well-known/x402`](https://atlas-worker.hosamhosaam5.workers.dev/.well-known/x402),
+[`/openapi.json`](https://atlas-worker.hosamhosaam5.workers.dev/openapi.json),
+[`/llms.txt`](https://atlas-worker.hosamhosaam5.workers.dev/llms.txt).
+An unpaid call to a paid endpoint returns HTTP 402 with the exact x402
+payment requirements; retry with the payment header to get the result in
+the same response.
+
 ## Layout
 
 - `src/index.ts` — Worker entry: routes, x402 paid resource, MCP, crons
