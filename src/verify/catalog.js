@@ -328,3 +328,25 @@ export function verifyOpenApiPaths(origin, wallet) {
   }
   return paths;
 }
+
+
+// OpenAPI response content schemas (x402scan/directory quality): every
+// documented response carries a JSON output schema. 402 = x402 challenge,
+// 2xx = delivered result envelope, others = error envelope. Schemas are
+// permissive (additionalProperties) because result payloads vary per op.
+export function withOpenApiResponseSchemas(doc) {
+  const result = { type: 'object', additionalProperties: true, description: 'Delivered ATLAS result (audit report / verdict / profile + evidence, per operation summary).', properties: { ok: { type: 'boolean' } } };
+  const payment = { type: 'object', additionalProperties: true, description: 'x402 v2 payment challenge: accepts lists exact USDC-on-Base amounts; retry with PAYMENT-SIGNATURE header.', properties: { x402Version: { type: 'integer' }, accepts: { type: 'array', items: { type: 'object', additionalProperties: true } }, error: { type: 'string' } } };
+  const error = { type: 'object', additionalProperties: true, description: 'Error envelope; malformed input is refused before settlement and never charged.', properties: { ok: { type: 'boolean' }, error: { type: 'string' } } };
+  for (const pathItem of Object.values(doc.paths || {})) {
+    for (const op of Object.values(pathItem || {})) {
+      for (const [status, response] of Object.entries(op.responses || {})) {
+        if (response && !response.content) {
+          const schema = status === '402' ? payment : status.startsWith('2') ? result : error;
+          response.content = { 'application/json': { schema } };
+        }
+      }
+    }
+  }
+  return doc;
+}
