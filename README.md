@@ -23,6 +23,10 @@ retired in config (`CLEAN_V1_RETIRED="true"`).
 
 Base URL: `https://atlas-worker.hosamhosaam5.workers.dev`
 
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/link/mcp/install?name=atlas&config=eyJ1cmwiOiJodHRwczovL2F0bGFzLXdvcmtlci5ob3NhbWhvc2FhbTUud29ya2Vycy5kZXYvbWNwL3B1YmxpYyJ9)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=atlas&config=%7B%22name%22%3A%22atlas%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fatlas-worker.hosamhosaam5.workers.dev%2Fmcp%2Fpublic%22%7D)
+[![Add to Claude](https://img.shields.io/badge/Claude-Add_connector-D97757?style=flat-square&logo=claude&logoColor=white)](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=ATLAS&connectorUrl=https%3A%2F%2Fatlas-worker.hosamhosaam5.workers.dev%2Fmcp%2Fpublic)
+
 **MCP (free preview tools)** — listed in the Official MCP Registry as
 `io.github.hosamhosaam5-ops/atlas`. Add the public remote server to any
 MCP client that supports streamable HTTP:
