@@ -18,3 +18,5 @@ CEO discovery metadata deploy 2026-12-16: deploy merged main (public MCP tool-ar
 CEO merge deploy 2026-12-16: deploy merged main (data-enrich-qa-agent Wikidata engine merged into ATLAS Verify enrich_company, repriced 0.008 USDC slightly below comparable market, optional company_name, source-attributed unverified block) after full test suite; verify /health git_sha equals GITHUB_SHA. No migration, no pricing change, no input storage change.
 
 CEO Bazaar discovery deploy 2026-12-17: deploy merged main (extensions.bazaar info+schema on every paid x402 challenge: ATLAS Verify operations, data-QA tiers, public MCP challenge) after full test suite; verify /health git_sha equals GITHUB_SHA. No pricing, payment, or data-handling change.
+
+CEO 402 Index verification deploy 2026-12-17: deploy merged main (serve public 402index.io domain-verification hash at /.well-known/402index-verify.txt; hash only, no token, no pricing/payment change) after full test suite; verify /health git_sha equals GITHUB_SHA and the verify file returns the hash.
