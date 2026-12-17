@@ -6,6 +6,7 @@ import { BASE_USDC_CONTRACT, BASE_NETWORK } from '../core/money.js';
 import { OFFER_PRODUCT_ID, PAID_TIERS, STANDARD_TIER, publicOfferSummary, tierById } from '../core/offer.js';
 import { validatePublicHttpsUrl } from '../mcp/browser-policy.js';
 import { verifyAgentSkill, publicVerifySummary } from '../verify/catalog.js';
+import { qaBazaarExtension } from '../core/bazaar.js';
 const clean=v=>sanitizeExternalInput(v).data;
 async function hashTaskAccessToken(token){
   const bytes=new TextEncoder().encode(String(token||''));
@@ -91,7 +92,7 @@ export function x402Requirements(origin,{product_id=OFFER_PRODUCT_ID,price_usdc=
   return {x402Version:2,error:'PAYMENT-SIGNATURE header is required',
     resource:{url:origin+'/x402/'+encodeURIComponent(product_id),description:'ATLAS deterministic pre-import QA: audit report + cleaned file + change log, delivered in the API/A2A response. Tiers: trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows.',mimeType:'application/json',serviceName:'ATLAS',tags:['data','qa','pre-import','ai-agent']},
     accepts:tiers.map(t=>({scheme:'exact',network,amount:String(Math.round(Number(t.price_usdc)*1e6)),asset,payTo:wallet,maxTimeoutSeconds:300,extra:{name:'USDC',version:'2',tier_id:t.id,max_rows:t.max_rows,per_customer_limit:t.per_customer_limit}})),
-    extensions:{}};
+    extensions:qaBazaarExtension()};
 }
 export async function handleA2A(request,env){
   const origin=new URL(request.url).origin;

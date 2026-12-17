@@ -16,6 +16,7 @@
 import { BODY_LIMITS, BodyTooLargeError, contentLengthPreReject, readBodyLimited, rateLimit } from '../core/http-limits.js';
 import { OFFER_PRODUCT_ID, PAID_TIERS, publicOfferSummary, tierById } from '../core/offer.js';
 import { BASE_NETWORK, BASE_USDC_CONTRACT, usdcToBaseUnits } from '../core/money.js';
+import { qaBazaarExtension } from '../core/bazaar.js';
 import { buildPreview, PREVIEW_MAX_INPUT_ROWS, PREVIEW_MAX_ROWS_RETURNED } from '../human/preview.js';
 import {
   VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById,
@@ -154,7 +155,7 @@ function dataQaPaymentInstructions({ origin, qaActive, wallet, tierId }) {
         asset: BASE_USDC_CONTRACT, payTo: wallet, maxTimeoutSeconds: 300,
         extra: { name: 'USDC', version: '2', tier_id: t.id, max_rows: t.max_rows, per_customer_limit: t.per_customer_limit },
       })),
-      extensions: {},
+      extensions: qaBazaarExtension(),
     },
     instructions: 'GET ' + endpoint + ' returns this 402 challenge. POST one CSV/XLSX file (multipart file_upload, or JSON {file_name, file_base64}; client_email required for the trial tier only) with header PAYMENT-SIGNATURE (base64 x402 v2 payment payload) for the exact tier amount. Delivery is the immediate API response plus order-status lookup; email delivery is not promised. MCP does not settle payment.',
   };

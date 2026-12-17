@@ -16,6 +16,7 @@
 
 import { BASE_USDC_CONTRACT, BASE_NETWORK, usdcToBaseUnits } from '../core/money.js';
 import { VERIFY_LIMITS, VERDICT_MEANING } from './engine.js';
+import { bazaarExtension } from '../core/bazaar.js';
 
 export const VERIFY_PRODUCT_ID = 'atlas_verify_v1';
 export const VERIFY_NAME = 'ATLAS Verify';
@@ -143,7 +144,7 @@ export function verifyRequirements(origin, operation, wallet) {
       tags: ['email-verification', 'domain-verification', 'company-enrichment', 'ai-agent'],
     },
     accepts: verifyAccepts(origin, operation, wallet),
-    extensions: {},
+    extensions: bazaarExtension({ body: operation.request_example, bodySchema: operation.input_schema }),
   };
 }
 
