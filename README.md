@@ -54,6 +54,20 @@ instructions for the paid tiers. No account or API key.
 | Verify one domain | `POST /v1/verify/domain` | 0.002 USDC |
 | Enrich company by domain (+ unverified Wikidata block, optional `company_name`) | `POST /v1/enrich/company` | 0.008 USDC |
 
+**Try the free previews first (no signup, nothing stored):**
+
+```bash
+# Data QA preview: audit report + change log for up to 100 rows
+curl -s -X POST https://atlas-worker.hosamhosaam5.workers.dev/preview \
+  -H 'content-type: application/json' \
+  -d '{"csv":"email,name\njane@acme.com,Jane\nbad-email,John\njane@acme.com,Jane"}'
+
+# Verify preview: up to 10 emails, truncated evidence
+curl -s -X POST https://atlas-worker.hosamhosaam5.workers.dev/v1/preview \
+  -H 'content-type: application/json' \
+  -d '{"emails":["jane@acme.com","info@acme.com"]}'
+```
+
 Discovery: [`/.well-known/x402`](https://atlas-worker.hosamhosaam5.workers.dev/.well-known/x402),
 [`/openapi.json`](https://atlas-worker.hosamhosaam5.workers.dev/openapi.json),
 [`/llms.txt`](https://atlas-worker.hosamhosaam5.workers.dev/llms.txt).
