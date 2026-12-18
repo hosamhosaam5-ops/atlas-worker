@@ -72,6 +72,8 @@ curl -s -X POST https://atlas-worker.hosamhosaam5.workers.dev/v1/preview \
   -d '{"emails":["jane@acme.com","info@acme.com"]}'
 ```
 
+New to pre-import QA? Read [the 10-minute CSV import checklist](docs/csv-import-checklist.md).
+
 Discovery: [`/.well-known/x402`](https://atlas-worker.hosamhosaam5.workers.dev/.well-known/x402),
 [`/openapi.json`](https://atlas-worker.hosamhosaam5.workers.dev/openapi.json),
 [`/llms.txt`](https://atlas-worker.hosamhosaam5.workers.dev/llms.txt).
