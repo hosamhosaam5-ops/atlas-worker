@@ -73,6 +73,7 @@ curl -s -X POST https://atlas-worker.hosamhosaam5.workers.dev/v1/preview \
 ```
 
 New to pre-import QA? Read [the 10-minute CSV import checklist](docs/csv-import-checklist.md).
+Cleaning an email list before a campaign? Read [the bounce-reduction checklist](docs/email-list-cleaning-checklist.md).
 
 Discovery: [`/.well-known/x402`](https://atlas-worker.hosamhosaam5.workers.dev/.well-known/x402),
 [`/openapi.json`](https://atlas-worker.hosamhosaam5.workers.dev/openapi.json),
