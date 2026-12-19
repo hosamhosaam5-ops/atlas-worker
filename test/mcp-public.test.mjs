@@ -83,6 +83,8 @@ test('public MCP tools/list contains only the public free/instruction tools', as
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.destructiveHint, false);
     assert.equal(tool.inputSchema.type, 'object');
+    assert.equal(tool.outputSchema.type, 'object', tool.name + ' needs an outputSchema');
+    assert.ok(tool.outputSchema.description, tool.name + ' outputSchema needs a description');
   }
 });
 
