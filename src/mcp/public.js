@@ -40,6 +40,15 @@ const readOnly = (openWorldHint) => ({
   readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint,
 });
 
+// Directory-quality output schemas (CEO cycle 2026-12-19): every public
+// tool declares the shape it returns so MCP clients/directories can grade
+// and render results without calling the tool. Additional properties stay
+// allowed because preview/challenge payloads carry evidence fields.
+const outputSchema = (description) => ({
+  type: 'object', additionalProperties: true, description,
+  properties: { ok: { type: 'boolean', description: 'True when the free preview/instruction result was produced.' } },
+});
+
 export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_catalog',
@@ -47,6 +56,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
     description: 'ATLAS products, honest ACTIVE/PAUSED state, tier/per-call pricing in USDC on Base via x402, free-preview limits, and endpoint URLs. Free and informational; nothing is charged or stored.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: readOnly(false),
+    outputSchema: outputSchema('ATLAS catalog: products with ACTIVE/PAUSED state, USDC prices, free-preview limits, and endpoint URLs. Nothing is charged or stored.'),
   },
   {
     name: 'atlas_preview_qa',
@@ -57,6 +67,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
       properties: { csv: { type: 'string', minLength: 1, description: 'CSV text including a header row; at most 100 data rows.' } },
     },
     annotations: readOnly(false),
+    outputSchema: outputSchema('Free QA preview result: audit report, change log, and cleaned output truncated to 10 rows. Nothing is stored.'),
   },
   {
     name: 'atlas_verify_preview',
@@ -70,6 +81,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
       },
     },
     annotations: readOnly(true),
+    outputSchema: outputSchema('Free Verify preview result: truncated verdict/score/reasons per email, or a domain mail-auth profile. No SMTP probe; nothing is stored.'),
   },
   {
     name: 'atlas_data_qa_x402',
@@ -80,6 +92,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
       properties: { tier: { type: 'string', enum: ['trial', 'agent', 'standard'], description: 'Optional: narrow the challenge to one tier.' } },
     },
     annotations: readOnly(false),
+    outputSchema: outputSchema('x402 payment instructions and the exact v2 challenge for the paid Data QA tiers, or do_not_pay while paused. MCP never settles payment.'),
   },
   ...VERIFY_OPERATIONS.map((op) => ({
     name: 'atlas_' + op.id,
@@ -87,6 +100,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
     description: 'Payment instructions and the exact x402 v2 challenge for ' + op.id + ' (' + op.price_usdc + ' USDC per call, POST ' + op.path + '). ' + op.summary + '. MCP does not settle payment or execute the paid operation; call the HTTP endpoint with PAYMENT-SIGNATURE. Malformed input is refused before settlement and never charged. Returns do_not_pay while ATLAS Verify is paused.',
     inputSchema: op.input_schema,
     annotations: readOnly(false),
+    outputSchema: outputSchema('x402 payment instructions and the exact v2 challenge for ' + op.id + ', or do_not_pay while paused. MCP never settles payment or executes the paid operation.'),
   })),
 ]);
 

@@ -20,3 +20,5 @@ CEO merge deploy 2026-12-16: deploy merged main (data-enrich-qa-agent Wikidata e
 CEO Bazaar discovery deploy 2026-12-17: deploy merged main (extensions.bazaar info+schema on every paid x402 challenge: ATLAS Verify operations, data-QA tiers, public MCP challenge) after full test suite; verify /health git_sha equals GITHUB_SHA. No pricing, payment, or data-handling change.
 
 CEO 402 Index verification deploy 2026-12-17: deploy merged main (serve public 402index.io domain-verification hash at /.well-known/402index-verify.txt; hash only, no token, no pricing/payment change) after full test suite; verify /health git_sha equals GITHUB_SHA and the verify file returns the hash.
+
+CEO MCP outputSchema deploy 2026-12-19: deploy merged main (outputSchema with descriptions on all 8 public MCP tools for directory/client quality; no pricing, payment, or data-handling change) after full test suite; verify /health git_sha equals GITHUB_SHA.
