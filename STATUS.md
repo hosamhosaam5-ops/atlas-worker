@@ -1,18 +1,35 @@
 # ATLAS — STATUS (single source of truth)
 
-Last updated: 2026-12-16 (CEO launch deployed to production at git_sha
-`6e014b9`: tiered x402 QA + ATLAS Verify ACTIVE, Clean v1 retired,
-demand window RUNNING to 2026-12-29, qualified 0, zero sales/revenue.
-Public MCP endpoint `/mcp/public` + Official MCP Registry `server.json`
-added on branch `ceo-public-mcp-registry`, pending merge/deploy).
-2026-12-16 merge: `data-enrich-qa-agent`'s Wikidata engine merged into
-ATLAS Verify `enrich_company` (repriced 0.008 USDC, slightly below comparable ~0.01 market; source-attributed
-unverified block, optional `company_name`); atlas-worker is the single
-home and the old repo is retired/archived after deploy verification
-(see `docs/wikidata-enrichment-merge.md`). Zero sales/revenue.
-If another document disagrees with this file, this file wins until it is updated.
-Sections below "Deploy" are historical record; where they conflict with
-this launch section, this section wins.
+Last updated: 2026-12-20 (production git_sha `616d26b`, db ok, Telegram
+REMOVED, email MOCK, Clean v1 retired; tiered x402 data QA + ATLAS
+Verify ACTIVE; public MCP `/mcp/public` live with 8 read-only tools,
+each with described arguments and an outputSchema, listed in the
+Official MCP Registry as `io.github.hosamhosaam5-ops/atlas` v1.0.1;
+demand window RUNNING 2026-12-15T21:56Z to 2026-12-29T21:56Z,
+qualified 0, distinct sources 0, pay/trial intent 0; zero
+sales/revenue to date — honest baseline, no revenue claimed).
+Discovery live: `/.well-known/x402`, `/llms.txt`, `/openapi.json`
+(with per-operation `x-payment-info` and response schemas),
+`/offer`, agent skill `skills/atlas-data-qa/SKILL.md`, Gemini CLI
+extension manifest, and directory listings including Glama,
+x402scan, 402index.io (6 verified services), Agent402, AllMCPs,
+Serverdex and the Gemini CLI extensions gallery; some third-party
+snapshots are stale (e.g. enrich shown 0.01, live price 0.008).
+Prices (USDC on Base via x402, no signup): free QA preview
+<=100 rows; trial 0.01/200 rows once per customer; agent
+1/1,000 rows; standard 15/5,000 rows; Verify email 0.002, batch
+up to 100 emails 0.04, domain 0.002, company enrichment 0.008.
+Honest limits: no SMTP probe, catch-all reported unknown, accept
+means low observed risk not guaranteed delivery, enrichment
+Wikidata block is source-attributed and explicitly unverified,
+dedupe removes exact duplicate rows only.
+2026-12-16 merge: `data-enrich-qa-agent`'s Wikidata engine merged
+into ATLAS Verify `enrich_company` (repriced 0.008 USDC, slightly
+below comparable ~0.01 market); atlas-worker is the single home
+and the old repo is archived read-only.
+If another document disagrees with this file, this file wins until
+it is updated. Sections below "Deploy" are historical record;
+where they conflict with this launch section, this section wins.
 
 ## What ATLAS is
 
@@ -28,7 +45,7 @@ evidence, market the company and get clients until real revenue. See
 
 ## Honest state today
 
-- **Production:** deployed git_sha `6e014b9` (2026-12-16 CEO launch;
+- **Production:** deployed git_sha `616d26b` (2026-12-20; CEO launch 2026-12-16;
   migrations 0011/0012 applied, Telegram removed, email MOCK, Clean v1
   retired). Products are **ACTIVE**: data-QA tiers and ATLAS Verify
   paid operations are purchasable via x402. Demand window is RUNNING
