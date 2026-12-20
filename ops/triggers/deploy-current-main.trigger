@@ -22,3 +22,5 @@ CEO Bazaar discovery deploy 2026-12-17: deploy merged main (extensions.bazaar in
 CEO 402 Index verification deploy 2026-12-17: deploy merged main (serve public 402index.io domain-verification hash at /.well-known/402index-verify.txt; hash only, no token, no pricing/payment change) after full test suite; verify /health git_sha equals GITHUB_SHA and the verify file returns the hash.
 
 CEO MCP outputSchema deploy 2026-12-19: deploy merged main (outputSchema with descriptions on all 8 public MCP tools for directory/client quality; no pricing, payment, or data-handling change) after full test suite; verify /health git_sha equals GITHUB_SHA.
+
+CEO Serverdex badge deploy 2026-12-20: deploy merged main (Serverdex badge in README + Serverdex backlink in human page footer, the link Serverdex checks for its free listing) after full test suite; verify /health git_sha equals GITHUB_SHA and landing footer shows Serverdex link. No pricing, payment, or data-handling change.
