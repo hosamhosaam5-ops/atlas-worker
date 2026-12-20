@@ -45,7 +45,7 @@ function pageShell(title, body) {
 </head>
 <body><main>
 ${body}
-<footer><p><a href="https://glama.ai/mcp/connectors/io.github.hosamhosaam5-ops/atlas">ATLAS on Glama</a></p></footer></main></body>
+<footer><p><a href="https://glama.ai/mcp/connectors/io.github.hosamhosaam5-ops/atlas">ATLAS on Glama</a> · <a href="https://serverdex.io/server/io-github-hosamhosaam5-ops-atlas?utm_source=badge">ATLAS on Serverdex</a></p></footer></main></body>
 </html>`;
 }
 
