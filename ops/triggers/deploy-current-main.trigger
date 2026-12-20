@@ -26,3 +26,5 @@ CEO MCP outputSchema deploy 2026-12-19: deploy merged main (outputSchema with de
 CEO Serverdex badge deploy 2026-12-20: deploy merged main (Serverdex badge in README + Serverdex backlink in human page footer, the link Serverdex checks for its free listing) after full test suite; verify /health git_sha equals GITHUB_SHA and landing footer shows Serverdex link. No pricing, payment, or data-handling change.
 
 CEO offer Verify+MCP deploy 2026-12-20: deploy merged main (/offer now shows ATLAS Verify pricing from catalog + public MCP install section; no pricing, payment, or data-handling change) after full test suite; verify /health git_sha equals GITHUB_SHA and /offer shows Verify prices and MCP install.
+
+CEO offer Verify preview deploy 2026-12-20: deploy merged main (/offer adds interactive free ATLAS Verify preview form calling POST /v1/preview, up to 10 emails, nothing stored; no pricing, payment, or data-handling change) after full test suite; verify /health git_sha equals GITHUB_SHA and /offer shows the Verify preview form.

@@ -136,6 +136,34 @@ The preview is free and your data is not stored — it is processed in memory an
 })();
 </script>
 
+<h2>معاينة Verify مجانية / Free Verify preview</h2>
+<p>الصق حتى 10 عناوين بريد (واحد في كل سطر) لترى حكماً مختصراً لكل عنوان. مجانية، ولا تُحفظ العناوين. لا فحص SMTP، وقبول البريد يعني مخاطر منخفضة ملحوظة لا ضمان تسليم.</p>
+<div dir="ltr"><p>Paste up to 10 email addresses (one per line) for a truncated verdict on each. Free, addresses are not stored. No SMTP probe; accept means low observed risk, not guaranteed delivery.</p></div>
+<label for="verify-emails">Emails</label>
+<textarea id="verify-emails" dir="ltr" rows="5" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="jane@acme.com&#10;info@acme.com"></textarea>
+<p><button id="verify-run" type="button">تشغيل معاينة Verify / Run free Verify preview</button></p>
+<pre id="verify-result" dir="ltr" style="white-space:pre-wrap;word-break:break-word;background:#f4f4f4;border:1px solid #ddd;border-radius:8px;padding:1rem;display:none"></pre>
+<script>
+(function () {
+  var btn = document.getElementById('verify-run');
+  var box = document.getElementById('verify-emails');
+  var out = document.getElementById('verify-result');
+  btn.addEventListener('click', function () {
+    var emails = box.value.split(/\\s+/).filter(Boolean).slice(0, 10);
+    out.style.display = 'block';
+    if (!emails.length) { out.textContent = 'Enter at least one email address.'; return; }
+    out.textContent = '...';
+    fetch('/v1/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ emails: emails })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      out.textContent = JSON.stringify(data, null, 2);
+    }).catch(function () { out.textContent = 'Verify preview request failed. Please retry.'; });
+  });
+})();
+</script>
+
 <h2>للوكلاء / For AI agents (MCP)</h2>
 <p>خادم MCP عام للقراءة فقط (8 أدوات: الكتالوج، معاينات مجانية، وتعليمات دفع x402) — بدون تسجيل أو مفاتيح. التثبيت في Claude Code:</p>
 <div dir="ltr"><p>Public read-only MCP server (8 tools: catalog, free previews, x402 payment instructions) — no signup, no keys. Install in Claude Code:</p>
