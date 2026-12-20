@@ -8,6 +8,7 @@
 // change log) plus order-status lookup. Email is MOCK and is NEVER
 // promised as delivery, in either state.
 import { OFFICIAL_OFFER, OFFER_TIERS, publicOfferSummary, tierById, tierForRows } from '../core/offer.js';
+import { VERIFY_OPERATIONS, VERIFY_PREVIEW } from '../verify/catalog.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -23,6 +24,18 @@ function tierRows() {
           <td>${escapeHtml(t.max_rows.toLocaleString('en-US'))}${t.id === 'preview' ? ' QA / 10 out' : ''}</td>
           <td>${escapeHtml(t.note)}</td>
         </tr>`).join('');
+}
+
+function verifyRows() {
+  const preview = `<tr><td>Free preview / معاينة مجانية</td><td>Free / مجاناً</td><td dir="ltr">POST ${escapeHtml(VERIFY_PREVIEW.path)}</td><td>${escapeHtml(VERIFY_PREVIEW.summary)}</td></tr>`;
+  const paid = VERIFY_OPERATIONS.map((op) => `
+        <tr>
+          <td dir="ltr">${escapeHtml(op.id)}</td>
+          <td>${escapeHtml(op.price_usdc)} USDC</td>
+          <td dir="ltr">POST ${escapeHtml(op.path)}</td>
+          <td>${escapeHtml(op.summary)}</td>
+        </tr>`).join('');
+  return preview + paid;
 }
 
 function pageShell(title, body) {
@@ -74,6 +87,15 @@ and a change log — delivered immediately in the API/A2A response. Email delive
 <p>محرك حتمي واحد لكل الباقات. التجربة مرة واحدة لكل عميل (البريد + محفظة الدافع) وتُرفض التكرارات قبل الدفع.</p>
 <div dir="ltr"><p>One deterministic engine for every tier. Trial is one order per customer (email and payer wallet); repeat trial purchases are refused before payment.</p></div>
 
+
+<h2>ATLAS Verify — التحقق من البريد والنطاق وإثراء الشركات / Email, domain &amp; company verification</h2>
+<p>تحقق من البريد الإلكتروني والنطاقات وإثراء ملف الشركة من مصادر عامة، بالدفع لكل استدعاء بـ USDC عبر x402 — للبشر والوكلاء، بدون تسجيل. حدود صريحة: لا فحص SMTP، وحالة catch-all تُبلَّغ كغير معروفة، وقبول البريد يعني مخاطر منخفضة ملحوظة لا ضمان تسليم، وبيانات Wikidata غير موثّقة ومُسندة لمصدرها.</p>
+<div dir="ltr"><p>Per-call email/domain verification and public-source company enrichment, paid in USDC via x402 — for humans and agents, no signup. Honest limits: no SMTP probe; catch-all is reported unknown; accept means low observed risk, not guaranteed delivery; the Wikidata block is source-attributed and unverified.</p></div>
+<table>
+  <thead><tr><th>العملية / Operation</th><th>السعر / Price</th><th>نقطة الوصول / Endpoint</th><th>الوصف / What it does</th></tr></thead>
+  <tbody>${verifyRows()}</tbody>
+</table>
+
 <h2>كيف يعمل / How it works</h2>
 <ol>
   <li>اختر الباقة المناسبة لعدد صفوف ملفك. <span dir="ltr">Pick the tier that covers your row count.</span></li>
@@ -113,6 +135,11 @@ The preview is free and your data is not stored — it is processed in memory an
   });
 })();
 </script>
+
+<h2>للوكلاء / For AI agents (MCP)</h2>
+<p>خادم MCP عام للقراءة فقط (8 أدوات: الكتالوج، معاينات مجانية، وتعليمات دفع x402) — بدون تسجيل أو مفاتيح. التثبيت في Claude Code:</p>
+<div dir="ltr"><p>Public read-only MCP server (8 tools: catalog, free previews, x402 payment instructions) — no signup, no keys. Install in Claude Code:</p>
+<pre style="white-space:pre-wrap;word-break:break-word;background:#f4f4f4;border:1px solid #ddd;border-radius:8px;padding:1rem">claude mcp add --transport http atlas '${escapeHtml(origin || '')}/mcp/public'</pre></div>
 <p><a href="/support">الدعم وسياسة الاسترداد / Support &amp; refund policy</a></p>
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·
