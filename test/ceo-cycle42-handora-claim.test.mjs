@@ -12,5 +12,5 @@ const indexTs = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'
 
 test('a2a-marketplace claim route serves the exact Handora claim token', () => {
   assert.ok(indexTs.includes('pathname === "/.well-known/a2a-marketplace-claim.txt"'));
-  assert.ok(indexTs.includes('new Response("handora_claim_65b1d0ae8b8d0b1b7baad0f6f5a09ff0\\nclaim_65b1d0ae8b8d0b1b7baad0f6f5a09ff0\\n"'));
+  assert.ok(indexTs.includes('new Response("handora_claim_65b1d0ae8b8d0b1b7baad0f6f5a09ff0\\n"'));
 });

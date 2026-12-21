@@ -36,3 +36,4 @@ CEO offer metadata accuracy deploy 2026-12-21: deploy merged main (cycle 39: /of
 CEO cycle 42 (2026-12-21): deploy Handora claim proof route /.well-known/a2a-marketplace-claim.txt (discovery only; no pricing/payment/data change).
 
 CEO cycle 43 (2026-12-21): deploy Handora claim proof fix (serve handora_claim_<hex> plus claim_<hex> forms; discovery only; no pricing/payment/data change).
+CEO cycle 43b (2026-12-21): deploy exact handora_claim_<hex> claim file body.
