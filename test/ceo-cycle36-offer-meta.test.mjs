@@ -19,7 +19,7 @@ test('offer page carries description, canonical and social metadata', () => {
   const batchPrice = VERIFY_OPERATIONS.find((op) => op.id === 'verify_emails_batch').price_usdc;
   assert.match(html, /<meta name="description" content="[^"]*pre-import QA/);
   assert.ok(html.includes(`${emailPrice} USDC per email`), 'description shows live single-email price');
-  assert.ok(html.includes(`${batchPrice} USDC per 100`), 'description shows live batch price');
+  assert.ok(html.includes(`${batchPrice} USDC per call for up to 100 emails`), 'description shows live batch price per call');
   assert.ok(html.includes('No SMTP probe'), 'honest limit stays in the description');
   assert.ok(html.includes('<link rel="canonical" href="https://atlas.example/offer">'));
   assert.match(html, /property="og:title"/);
