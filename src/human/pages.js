@@ -38,13 +38,78 @@ function verifyRows() {
   return preview + paid;
 }
 
-function pageShell(title, body) {
+// Discovery/social metadata for the offer page (CEO cycle 36,
+// 2026-12-21): search engines, link unfurlers and agent crawlers were
+// getting a bare <title> with no description, canonical, Open Graph or
+// structured data. Prices are read from the same catalogs the page
+// tables render, so the metadata cannot drift from the live prices.
+// Availability mirrors the real offer state: PAUSED means OutOfStock.
+function landingHead({ active = false, origin = '' } = {}) {
+  const emailPrice = VERIFY_OPERATIONS.find((op) => op.id === 'verify_email')?.price_usdc;
+  const batchPrice = VERIFY_OPERATIONS.find((op) => op.id === 'verify_emails_batch')?.price_usdc;
+  const description =
+    'Deterministic pre-import QA for CSV/XLSX (free 100-row preview, audit report, cleaned file, change log) ' +
+    `plus email/domain verification (${emailPrice} USDC per email, ${batchPrice} USDC per 100) and company enrichment. ` +
+    'Pay per call in USDC on Base via x402, no signup. No SMTP probe; accept means low observed risk, not guaranteed delivery.';
+  const canonical = `${origin || ''}/offer`;
+  const offers = [
+    ...OFFER_TIERS.map((t) => ({
+      '@type': 'Offer',
+      name: `${OFFICIAL_OFFER.name} — ${t.name} (up to ${t.max_rows} rows)`,
+      price: t.price_usdc,
+      availability: active || t.price_usdc === 0
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+      priceSpecification: {
+        '@type': 'PriceSpecification',
+        price: t.price_usdc,
+        description: 'USDC on Base (eip155:8453) via x402; free preview needs no payment',
+      },
+    })),
+    ...VERIFY_OPERATIONS.map((op) => ({
+      '@type': 'Offer',
+      name: `ATLAS Verify — ${op.id}`,
+      price: op.price_usdc,
+      availability: active
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+      priceSpecification: {
+        '@type': 'PriceSpecification',
+        price: op.price_usdc,
+        description: 'USDC on Base (eip155:8453) via x402, per call',
+      },
+    })),
+  ];
+  const jsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'ATLAS',
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Web',
+    url: canonical,
+    description,
+    offers,
+  }).replaceAll('<', '\\u003c');
+  return `
+<meta name="description" content="${escapeHtml(description)}">
+<link rel="canonical" href="${escapeHtml(canonical)}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${escapeHtml(OFFICIAL_OFFER.name)} + ATLAS Verify">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:url" content="${escapeHtml(canonical)}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${escapeHtml(OFFICIAL_OFFER.name)} + ATLAS Verify">
+<meta name="twitter:description" content="${escapeHtml(description)}">
+<script type="application/ld+json">${jsonLd}</script>`;
+}
+
+function pageShell(title, body, headExtra = '') {
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
+<title>${escapeHtml(title)}</title>${headExtra}
 <style>
   body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:2rem 1rem;line-height:1.7;color:#1a1a1a;background:#fafafa}
   main{max-width:760px;margin:0 auto;background:#fff;border:1px solid #e2e2e2;border-radius:12px;padding:2rem}
@@ -58,7 +123,7 @@ function pageShell(title, body) {
 </head>
 <body><main>
 ${body}
-<footer><p><a href="https://glama.ai/mcp/connectors/io.github.hosamhosaam5-ops/atlas">ATLAS on Glama</a> · <a href="https://serverdex.io/server/io-github-hosamhosaam5-ops-atlas?utm_source=badge">ATLAS on Serverdex</a></p></footer></main></body>
+<footer><p><a href="https://glama.ai/mcp/connectors/io.github.hosamhosaam5-ops/atlas">ATLAS on Glama</a> · <a href="https://serverdex.io/server/io-github-hosamhosaam5-ops-atlas?utm_source=badge">ATLAS on Serverdex</a> · <a href="https://github.com/Sagargupta16/awesome-mcp-servers">ATLAS on Awesome MCP Servers</a></p></footer></main></body>
 </html>`;
 }
 
@@ -172,7 +237,7 @@ The preview is free and your data is not stored — it is processed in memory an
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·
 <a href="/demand/status">demand status</a></p>`;
-  return pageShell(OFFICIAL_OFFER.name, body);
+  return pageShell(OFFICIAL_OFFER.name, body, landingHead({ active, origin }));
 }
 
 export function renderSupportPage({ active = false } = {}) {
