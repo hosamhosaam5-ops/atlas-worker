@@ -34,3 +34,5 @@ CEO robots sitemap deploy 2026-12-21: deploy merged main (robots.txt advertises 
 CEO offer metadata accuracy deploy 2026-12-21: deploy merged main (cycle 39: /offer JSON-LD Verify availability follows Verify's own gate, structured priceCurrency USDC, free preview described as audit + first 10 cleaned rows, batch priced per call for up to 100 emails) after full test suite; verify /health git_sha equals GITHUB_SHA. No pricing, payment, or data-handling change.
 
 CEO cycle 42 (2026-12-21): deploy Handora claim proof route /.well-known/a2a-marketplace-claim.txt (discovery only; no pricing/payment/data change).
+
+CEO cycle 43 (2026-12-21): deploy Handora claim proof fix (serve handora_claim_<hex> plus claim_<hex> forms; discovery only; no pricing/payment/data change).
