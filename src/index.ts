@@ -312,7 +312,8 @@ export default {
     // and the human checkout endpoint. All stay truthful while PAUSED.
     if ((pathname === "/" || pathname === "/offer") && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      return htmlResponse(renderLandingPage({ active, origin }));
+      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      return htmlResponse(renderLandingPage({ active, verifyActive, origin }));
     }
     // Public MCP (2026-12-16): unauthenticated, stateless streamable HTTP
     // for Official MCP Registry discovery. Free/informational tools only

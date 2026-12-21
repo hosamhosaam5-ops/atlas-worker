@@ -43,13 +43,18 @@ function verifyRows() {
 // getting a bare <title> with no description, canonical, Open Graph or
 // structured data. Prices are read from the same catalogs the page
 // tables render, so the metadata cannot drift from the live prices.
-// Availability mirrors the real offer state: PAUSED means OutOfStock.
-function landingHead({ active = false, origin = '' } = {}) {
+// Availability mirrors each product's real state (CEO cycle 39,
+// 2026-12-21): QA tiers follow the QA gate, Verify offers follow
+// Verify's own gate; PAUSED means OutOfStock. Prices carry a
+// structured priceCurrency, the free preview is described as audit
+// + first 10 cleaned rows, and batch is per call for up to 100.
+function landingHead({ active = false, verifyActive = active, origin = '' } = {}) {
   const emailPrice = VERIFY_OPERATIONS.find((op) => op.id === 'verify_email')?.price_usdc;
   const batchPrice = VERIFY_OPERATIONS.find((op) => op.id === 'verify_emails_batch')?.price_usdc;
   const description =
-    'Deterministic pre-import QA for CSV/XLSX (free 100-row preview, audit report, cleaned file, change log) ' +
-    `plus email/domain verification (${emailPrice} USDC per email, ${batchPrice} USDC per 100) and company enrichment. ` +
+    'Deterministic pre-import QA for CSV/XLSX (free preview: audit report for up to 100 rows plus the first 10 cleaned rows; ' +
+    'paid tiers return the full cleaned file and change log) ' +
+    `plus email/domain verification (${emailPrice} USDC per email, ${batchPrice} USDC per call for up to 100 emails) and company enrichment. ` +
     'Pay per call in USDC on Base via x402, no signup. No SMTP probe; accept means low observed risk, not guaranteed delivery.';
   const canonical = `${origin || ''}/offer`;
   const offers = [
@@ -57,12 +62,14 @@ function landingHead({ active = false, origin = '' } = {}) {
       '@type': 'Offer',
       name: `${OFFICIAL_OFFER.name} — ${t.name} (up to ${t.max_rows} rows)`,
       price: t.price_usdc,
+      priceCurrency: 'USDC',
       availability: active || t.price_usdc === 0
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',
       priceSpecification: {
         '@type': 'PriceSpecification',
         price: t.price_usdc,
+        priceCurrency: 'USDC',
         description: 'USDC on Base (eip155:8453) via x402; free preview needs no payment',
       },
     })),
@@ -70,12 +77,14 @@ function landingHead({ active = false, origin = '' } = {}) {
       '@type': 'Offer',
       name: `ATLAS Verify — ${op.id}`,
       price: op.price_usdc,
-      availability: active
+      priceCurrency: 'USDC',
+      availability: verifyActive
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',
       priceSpecification: {
         '@type': 'PriceSpecification',
         price: op.price_usdc,
+        priceCurrency: 'USDC',
         description: 'USDC on Base (eip155:8453) via x402, per call',
       },
     })),
@@ -127,7 +136,7 @@ ${body}
 </html>`;
 }
 
-export function renderLandingPage({ active = false, origin = '' } = {}) {
+export function renderLandingPage({ active = false, verifyActive = active, origin = '' } = {}) {
   const statusBlock = active
     ? `<div class="active"><strong>العرض متاح الآن.</strong> ادفع بـ USDC عبر x402 واستلم تقرير التدقيق والملف النظيف وسجل التغييرات فوراً في رد الـ API.
        <div dir="ltr"><strong>The offer is live.</strong> Pay in USDC via x402 and receive the audit report, cleaned file, and change log immediately in the API response. Email delivery is not promised.</div></div>`
@@ -237,7 +246,7 @@ The preview is free and your data is not stored — it is processed in memory an
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·
 <a href="/demand/status">demand status</a></p>`;
-  return pageShell(OFFICIAL_OFFER.name, body, landingHead({ active, origin }));
+  return pageShell(OFFICIAL_OFFER.name, body, landingHead({ active, verifyActive, origin }));
 }
 
 export function renderSupportPage({ active = false } = {}) {
