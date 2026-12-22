@@ -158,11 +158,6 @@ export async function ensureGrowthAssets(db,origin){
   return {ok:true,assets:assets.map(x=>({asset_type:x[0],slug:x[1],status:'PUBLISHED'}))};
 }
 
-export async function getGrowthAsset(db,slug){
-  await ensureP2Schema(db);
-  return await db.prepare("SELECT asset_type,slug,title,content,status,updated_at FROM growth_assets WHERE slug=? AND status='PUBLISHED'").bind(String(slug)).first();
-}
-
 async function discoverPartners(db){
   const budget=await checkBudget(db,{external_requests:1});
   if(!budget.allowed)return {ok:false,partners:[],blocked:budget.violations};

@@ -69,7 +69,7 @@ test('catalog/llms discovery assets issue zero writes and cache per isolate', as
   assert.equal(writeCount(db2), 0);
   // GET routes no longer rewrite growth assets.
   assert.ok(!indexTs.includes('ensureGrowthAssets(env.DB'));
-  assert.ok(!indexTs.includes('getGrowthAsset(env.DB'));
+  assert.ok(!indexTs.includes('getGrowthAsset'));
   assert.match(indexTs, /public, max-age=300/);
 });
 
