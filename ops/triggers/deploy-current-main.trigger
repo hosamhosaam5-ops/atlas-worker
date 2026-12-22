@@ -40,3 +40,5 @@ CEO cycle 43b (2026-12-21): deploy exact handora_claim_<hex> claim file body.
 CEO cycle 43c (2026-12-21): deploy fresh Handora claim token for ATLAS Verify listing ol_7a0dca911ca4d8c0.
 
 CEO cycle 44 shelf deploy 2026-12-22: deploy merged main (per-isolate schema memo, zero-write catalog/llms discovery cache, parallel product gates, discovery cache-control, intent metadata, Handora token array; no pricing/payment/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and 402 challenges still correct.
+
+CEO cycle 45 cold-start deploy 2026-12-22: deploy merged main e4da757 (PR #307: read/discovery routes skip schema DDL, write init as one D1 batch; no pricing/payment/data/QA-threshold change) after full test suite; verify /health git_sha equals GITHUB_SHA and re-measure cold/warm route latency.
