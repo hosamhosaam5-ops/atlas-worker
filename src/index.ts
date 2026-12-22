@@ -86,6 +86,8 @@ import { VERIFY_OPERATIONS, VERIFY_PREVIEW, verifyOperationById, verifyOperation
 import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from './verify/handler.js';
 // @ts-ignore
 import { validateVerifyInput } from './verify/engine.js';
+// @ts-ignore
+import { needsAutonomySchema } from './core/read-only-routes.js';
 
 interface Env {
   DB: D1Database;
@@ -310,8 +312,14 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
     const pathname = new URL(request.url).pathname;
-    // Initialize additive autonomy tables on first request; migration remains the canonical schema artifact.
-    try { await ensureAutonomySchemaOnce(env.DB); } catch (e) { console.error('AUTONOMY_SCHEMA_INIT_FAILED', String(e)); }
+    // Initialize additive autonomy tables only for write/stateful routes.
+    // Public read/discovery/health routes skip DDL entirely (cycle 45):
+    // migrations own production schema and their handlers fail honestly
+    // to paused/zero if a table is absent, so cold isolates serving a
+    // directory probe no longer pay ~26 sequential D1 writes.
+    if (needsAutonomySchema(request.method, pathname)) {
+      try { await ensureAutonomySchemaOnce(env.DB); } catch (e) { console.error('AUTONOMY_SCHEMA_INIT_FAILED', String(e)); }
+    }
     const origin = new URL(request.url).origin;
     // Wave 3 human path: landing/offer + support pages (Arabic + English)
     // and the human checkout endpoint. All stay truthful while PAUSED.

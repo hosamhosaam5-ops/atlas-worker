@@ -61,20 +61,29 @@ export function commerceManifest(origin, { product_id = OFFER_PRODUCT_ID, price_
   };
 }
 
+async function safeFirst(db, sql) {
+  try { return await db.prepare(sql).first(); } catch { return null; }
+}
+async function safeAll(db, sql) {
+  try { return await db.prepare(sql).all(); } catch { return { results: [] }; }
+}
+
 export async function trustSnapshot(db) {
-  await ensureP3Schema(db);
+  // Read-only (cycle 45): commerce_sessions DDL belongs to session
+  // creation, not the public trust probe. Missing ledger/reputation
+  // tables read as honest zeros below, never invented trust.
   // Only verifiable REAL Base settlements with a transaction hash, product, and
   // non-placeholder customer identity count as production trust/revenue evidence.
   // TESTNET, SIMULATION, MOCK, and unverified records must never inflate reputation.
   const verifiedWhere = "settlement_mode='REAL' AND chain_id='eip155:8453' AND tx_hash IS NOT NULL AND tx_hash!='' AND product_id IS NOT NULL AND COALESCE(client_email,'') NOT LIKE '%@example.invalid'";
-  const delivered = await db.prepare(`SELECT COUNT(*) count FROM order_ledger WHERE status='DELIVERED' AND ${verifiedWhere}`).first();
-  const failed = await db.prepare(`SELECT COUNT(*) count FROM order_ledger WHERE status IN ('DELIVERY_FAILED','FAILED','REVIEW_REQUIRED','QA_FAILED') AND ${verifiedWhere}`).first();
-  const paid = await db.prepare(`SELECT COUNT(*) count FROM order_ledger WHERE payment_status='PAID' AND ${verifiedWhere}`).first();
-  const verifiedOrders = await db.prepare(`SELECT COUNT(*) count FROM order_ledger WHERE ${verifiedWhere}`).first();
-  const simulated = await db.prepare("SELECT COUNT(*) count FROM order_ledger WHERE COALESCE(settlement_mode,'MOCK')='MOCK'").first();
-  const simulatedPaid = await db.prepare("SELECT COUNT(*) count FROM order_ledger WHERE COALESCE(settlement_mode,'MOCK')='MOCK' AND payment_status='PAID'").first();
-  const rep = await db.prepare("SELECT COUNT(*) count FROM reputation_events").first();
-  const recent = await db.prepare(`SELECT product_id,status,payment_status,delivery_status,created_at,updated_at FROM order_ledger WHERE ${verifiedWhere} ORDER BY created_at DESC LIMIT 20`).all();
+  const delivered = await safeFirst(db, `SELECT COUNT(*) count FROM order_ledger WHERE status='DELIVERED' AND ${verifiedWhere}`);
+  const failed = await safeFirst(db, `SELECT COUNT(*) count FROM order_ledger WHERE status IN ('DELIVERY_FAILED','FAILED','REVIEW_REQUIRED','QA_FAILED') AND ${verifiedWhere}`);
+  const paid = await safeFirst(db, `SELECT COUNT(*) count FROM order_ledger WHERE payment_status='PAID' AND ${verifiedWhere}`);
+  const verifiedOrders = await safeFirst(db, `SELECT COUNT(*) count FROM order_ledger WHERE ${verifiedWhere}`);
+  const simulated = await safeFirst(db, "SELECT COUNT(*) count FROM order_ledger WHERE COALESCE(settlement_mode,'MOCK')='MOCK'");
+  const simulatedPaid = await safeFirst(db, "SELECT COUNT(*) count FROM order_ledger WHERE COALESCE(settlement_mode,'MOCK')='MOCK' AND payment_status='PAID'");
+  const rep = await safeFirst(db, "SELECT COUNT(*) count FROM reputation_events");
+  const recent = await safeAll(db, `SELECT product_id,status,payment_status,delivery_status,created_at,updated_at FROM order_ledger WHERE ${verifiedWhere} ORDER BY created_at DESC LIMIT 20`);
   const d = Number(delivered?.count || 0);
   const f = Number(failed?.count || 0);
   const p = Number(paid?.count || 0);
@@ -122,7 +131,6 @@ export async function advanceCommerceSession(db, { session_id, stage, quote_id =
 }
 
 export async function commerceSnapshot(db) {
-  await ensureP3Schema(db);
-  const q = await db.prepare("SELECT stage,COUNT(*) count FROM commerce_sessions GROUP BY stage ORDER BY stage").all();
+  const q = await safeAll(db, "SELECT stage,COUNT(*) count FROM commerce_sessions GROUP BY stage ORDER BY stage");
   return { ok: true, sessions: q.results || [], trust: await trustSnapshot(db) };
 }
