@@ -28,63 +28,73 @@ export function capabilityScore(c){
 }
 
 export async function ensureAutonomySchema(db){
-  await db.prepare(`CREATE TABLE IF NOT EXISTS capabilities (
+  const statements=[];
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS capabilities (
     capability_id TEXT PRIMARY KEY, kind TEXT NOT NULL, provider TEXT NOT NULL, protocol TEXT,
     endpoint TEXT, cost_class TEXT NOT NULL, risk TEXT NOT NULL, status TEXT NOT NULL,
     score REAL DEFAULT 0, metadata_json TEXT DEFAULT '{}', last_tested_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS source_health (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS source_health (
     source_id TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'HEALTHY', last_status TEXT, last_error TEXT,
     last_tested_at TEXT, cooldown_until TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS autonomy_policies (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS autonomy_policies (
     policy_id TEXT PRIMARY KEY, max_tool_calls INTEGER NOT NULL DEFAULT 20,
     max_retries INTEGER NOT NULL DEFAULT 3, max_execution_seconds INTEGER NOT NULL DEFAULT 120,
     max_external_requests INTEGER NOT NULL DEFAULT 30, max_build_iterations INTEGER NOT NULL DEFAULT 5,
     outbound_spend_allowed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS agent_identity (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS agent_identity (
     identity_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, protocol TEXT,
     status TEXT NOT NULL DEFAULT 'ACTIVE', reputation_score REAL NOT NULL DEFAULT 0,
     successful_orders INTEGER NOT NULL DEFAULT 0, disputed_orders INTEGER NOT NULL DEFAULT 0,
     metadata_json TEXT DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS reputation_events (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS reputation_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, identity_id TEXT NOT NULL, event_type TEXT NOT NULL,
     order_id TEXT, score_delta REAL NOT NULL DEFAULT 0, evidence_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS growth_actions (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS growth_actions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, action_key TEXT UNIQUE NOT NULL, action_type TEXT NOT NULL,
     target_id TEXT, payload_json TEXT DEFAULT '{}', status TEXT NOT NULL DEFAULT 'READY',
     risk TEXT NOT NULL DEFAULT 'medium', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS pricing_rules (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS pricing_rules (
     rule_id TEXT PRIMARY KEY, min_usdc REAL NOT NULL, max_usdc REAL NOT NULL,
     multiplier REAL NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'ACTIVE', updated_at TEXT
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS engineering_jobs (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS engineering_jobs (
     job_id TEXT PRIMARY KEY, source TEXT, request_summary TEXT, status TEXT NOT NULL DEFAULT 'QUEUED',
     risk TEXT NOT NULL DEFAULT 'high', sandbox TEXT, result_json TEXT DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
-  )`).run();
-  await db.prepare(`CREATE TABLE IF NOT EXISTS demand_signals (
+  )`));
+  statements.push(db.prepare(`CREATE TABLE IF NOT EXISTS demand_signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, signal_key TEXT NOT NULL,
     request_summary TEXT, score REAL DEFAULT 0, status TEXT DEFAULT 'NEW',
     source_url TEXT, intent TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT
-  )`).run();
-  for (const col of ['source_url TEXT', 'intent TEXT', 'last_verified_at TEXT']) {
-    try { await db.prepare('ALTER TABLE demand_signals ADD COLUMN ' + col).run(); } catch { /* already present */ }
-  }
-  await db.prepare(`INSERT OR IGNORE INTO autonomy_policies(policy_id) VALUES ('default')`).run();
-  await db.prepare(`INSERT OR IGNORE INTO pricing_rules(rule_id,min_usdc,max_usdc,multiplier) VALUES ('default',15,5000,1)`).run();
-  await db.prepare(`INSERT OR IGNORE INTO agent_identity(identity_id,display_name,protocol) VALUES ('atlas','ATLAS','MCP/A2A')`).run();
+  )`));
+  statements.push(db.prepare(`INSERT OR IGNORE INTO autonomy_policies(policy_id) VALUES ('default')`));
+  statements.push(db.prepare(`INSERT OR IGNORE INTO pricing_rules(rule_id,min_usdc,max_usdc,multiplier) VALUES ('default',15,5000,1)`));
+  statements.push(db.prepare(`INSERT OR IGNORE INTO agent_identity(identity_id,display_name,protocol) VALUES ('atlas','ATLAS','MCP/A2A')`));
   for(const c of DEFAULT_CAPABILITIES){
-    await db.prepare(`INSERT OR IGNORE INTO capabilities(capability_id,kind,provider,protocol,cost_class,risk,status,score,metadata_json,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,datetime('now'))`).bind(c.id,c.kind,c.provider,c.protocol,c.cost_class,c.risk,c.status,capabilityScore(c),'{}').run();
+    statements.push(db.prepare(`INSERT OR IGNORE INTO capabilities(capability_id,kind,provider,protocol,cost_class,risk,status,score,metadata_json,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,datetime('now'))`).bind(c.id,c.kind,c.provider,c.protocol,c.cost_class,c.risk,c.status,capabilityScore(c),'{}'));
   }
+  // Cycle 45: one D1 batch round-trip for write routes instead of ~26
+  // sequential writes. Test doubles without batch() keep sequential runs.
+  if (typeof db.batch === 'function') {
+    await db.batch(statements);
+  } else {
+    for (const stmt of statements) await stmt.run();
+  }
+  // Additive columns stay outside the batch: on a fresh table they already
+  // exist and ALTER would fail the whole transaction. Parallel + caught.
+  await Promise.all(['source_url TEXT', 'intent TEXT', 'last_verified_at TEXT'].map(async (col) => {
+    try { await db.prepare('ALTER TABLE demand_signals ADD COLUMN ' + col).run(); } catch { /* already present */ }
+  }));
 }
 
 // CEO cycle 44 (shelf latency): per-isolate memo for the request hot path.

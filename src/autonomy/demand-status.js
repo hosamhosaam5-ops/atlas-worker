@@ -92,7 +92,9 @@ async function readWindowStart(db, env) {
     if (!Number.isNaN(parsed.getTime())) return { startedAt: parsed, source: 'config' };
   }
   try {
-    await ensureDemandWindowSchema(db);
+    // Read-only (cycle 45): migrations/startDemandWindow own DDL. A
+    // missing table means the window honestly has not started; do not
+    // pay schema writes on every cold /demand/status probe.
     const row = await db.prepare('SELECT started_at FROM demand_measurement_window WHERE id = 1').first();
     if (row?.started_at) {
       const parsed = new Date(String(row.started_at).replace(' ', 'T') + (String(row.started_at).endsWith('Z') ? '' : 'Z'));

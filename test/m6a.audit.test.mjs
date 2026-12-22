@@ -83,6 +83,8 @@ test('audit.async: no floating promise from db.prepare without await/return', ()
       if (!/\.prepare\(/.test(t)) return;
       if (t.startsWith('//')) return;
       if (/\bawait\b/.test(t) || /^(return|const|let|var)\b/.test(t) || /=>/.test(t) || /^async\b/.test(t)) return;
+      // Cycle 45: captured into a D1 batch array and awaited via db.batch().
+      if (/^statements\.push\(db\.prepare\(/.test(t)) return;
       bad.push(`${path.relative(ROOT, f)}:${i + 1}: ${t.slice(0, 80)}`);
     });
   }
