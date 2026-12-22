@@ -36,7 +36,7 @@ import { BASE_USDC_CONTRACT } from './core/money.js';
 import { sendDnsExitSmtp } from './orders/dnsexit-smtp.js';
 // Autonomy foundation: capability registry, bounded execution, trust boundary, reputation.
 // @ts-ignore
-import { ensureAutonomySchema, listCapabilities, registerCapability, getPolicy, checkBudget, autonomySnapshot } from './autonomy/registry.js';
+import { ensureAutonomySchema, ensureAutonomySchemaOnce, listCapabilities, registerCapability, getPolicy, checkBudget, autonomySnapshot } from './autonomy/registry.js';
 // @ts-ignore
 import { sanitizeExternalInput, authorizeAction, validateMarketplaceLead } from './autonomy/policy.js';
 // @ts-ignore
@@ -45,7 +45,7 @@ import { acquisitionCycle, discoverCapabilities, scanAgentDemand, selectLLMRoute
 import { agentCard, createWebhook, listWebhooks, discoverAgentMarketplaces, prepareOffer, negotiateOffer, productIntelligence, x402Requirements, handleA2A, verifyA2ATaskCapability } from './autonomy/p1.js';
 // P2 growth: bounded acquisition intelligence, machine-readable discovery assets, referrals.
 // @ts-ignore
-import { ensureGrowthAssets, getGrowthAsset, runGrowthCycle, growthSnapshot, trackReferral } from './autonomy/p2.js';
+import { discoveryAssets, runGrowthCycle, growthSnapshot, trackReferral } from './autonomy/p2.js';
 // P3 trust + agent commerce lifecycle.
 // @ts-ignore
 import { commerceManifest, trustSnapshot, createCommerceSession, advanceCommerceSession, commerceSnapshot } from './autonomy/p3.js';
@@ -131,8 +131,11 @@ interface Env {
   DEMAND_WINDOW_STARTED_AT?: string;
 }
 
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...headers } });
+// Discovery surfaces only (cycle 44): public 5-minute cache. Paid/settlement
+// paths never use this and re-check product ACTIVE fresh in DB.
+const DISCOVERY_CACHE = { 'cache-control': 'public, max-age=300' };
 
 // Emit safe, structured diagnostics for x402 route responses with HTTP 503.
 // Never include request bodies, payment signatures, wallet values, or facilitator payloads.
@@ -173,8 +176,10 @@ function pausedAgentCard(origin: string) {
 // Compose the agent card from the two independent product gates: a skill
 // is advertised only while its product is actually ACTIVE.
 async function atlasAgentCard(db: D1Database, env: any, requestUrl: string, origin: string) {
-  const qaActive = await atlasOfferIsActive(db, env, requestUrl);
-  const verifyActive = await atlasVerifyIsActive(db, env, requestUrl);
+  const [qaActive, verifyActive] = await Promise.all([
+    atlasOfferIsActive(db, env, requestUrl),
+    atlasVerifyIsActive(db, env, requestUrl),
+  ]);
   if (!qaActive && !verifyActive) return pausedAgentCard(origin);
   const card: any = agentCard(origin, { verifyActive });
   if (!qaActive) {
@@ -306,13 +311,15 @@ export default {
     try {
     const pathname = new URL(request.url).pathname;
     // Initialize additive autonomy tables on first request; migration remains the canonical schema artifact.
-    try { await ensureAutonomySchema(env.DB); } catch (e) { console.error('AUTONOMY_SCHEMA_INIT_FAILED', String(e)); }
+    try { await ensureAutonomySchemaOnce(env.DB); } catch (e) { console.error('AUTONOMY_SCHEMA_INIT_FAILED', String(e)); }
     const origin = new URL(request.url).origin;
     // Wave 3 human path: landing/offer + support pages (Arabic + English)
     // and the human checkout endpoint. All stay truthful while PAUSED.
     if ((pathname === "/" || pathname === "/offer") && request.method === "GET") {
-      const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      const [active, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
       return htmlResponse(renderLandingPage({ active, verifyActive, origin }));
     }
     // Public MCP (2026-12-16): unauthenticated, stateless streamable HTTP
@@ -321,8 +328,10 @@ export default {
     // founder MCP stays OAuth-gated at exactly /mcp (OAuthProvider
     // apiRoute below) — this distinct path never reaches it.
     if (pathname === PUBLIC_MCP_PATH) {
-      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
-      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
       return handlePublicMcp(request, { origin, qaActive, verifyActive, wallet: String(env.ATLAS_WALLET_ADDRESS || "") });
     }
     // Free preview (development wave 2026-12-15): POST /preview, JSON {csv}
@@ -398,18 +407,26 @@ export default {
       return json(await getDemandStatus(env.DB, { env: env as any, offerActive: active }));
     }
     if (pathname === "/.well-known/agent-card.json") {
-      return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
+      return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json",...DISCOVERY_CACHE}});
     }
     if (pathname === "/catalog.json" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], offer:publicOfferSummary({active:false,origin}), verify:publicVerifySummary({active:false,origin}), message:"No paid offers are currently available. Do not submit payment. Free previews: POST " + origin + "/preview and POST " + origin + VERIFY_PREVIEW.path + "." },200);
-      await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"catalog.json");
-      return new Response(a?.content||"{}",{headers:{"content-type":"application/json","cache-control":"no-store"}});
+      // Fresh gates in parallel; asset itself is isolate-cached in memory
+      // (zero D1 writes). Settlement still re-checks ACTIVE before charging.
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
+      if (!qaActive && !verifyActive) return json({ schema_version:"atlas.catalog.v1", provider:"ATLAS", offer_status:"PAUSED", products:[], offer:publicOfferSummary({active:false,origin}), verify:publicVerifySummary({active:false,origin}), message:"No paid offers are currently available. Do not submit payment. Free previews: POST " + origin + "/preview and POST " + origin + VERIFY_PREVIEW.path + "." },200,DISCOVERY_CACHE);
+      const assets = await discoveryAssets(env.DB, origin);
+      return new Response(JSON.stringify(assets.catalog),{headers:{"content-type":"application/json",...DISCOVERY_CACHE}});
     }
     // Agent-native x402 discovery: Agent402 crawls the origin-level manifest
     // before probing paid routes. Keep this public and free; it contains no secrets.
     if (pathname === "/.well-known/x402" && request.method === "GET") {
-      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
-      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
       if (!qaActive && !verifyActive) return json({ version:1, resources:[], offer_status:"PAUSED", offer:publicOfferSummary({active:false,origin}), verify:publicVerifySummary({active:false,origin}), instructions:"No paid ATLAS resource is currently available. Do not submit payment. Free previews: POST " + origin + "/preview and POST " + origin + VERIFY_PREVIEW.path + "." },200);
       return json({
         version: 1,
@@ -430,9 +447,11 @@ export default {
     }
     if (pathname === "/openapi.json" && request.method === "GET") {
       const contact = { name: "ATLAS support", url: "https://github.com/hosamhosaam5-ops/atlas-worker/issues" };
-      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
-      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
-      if (!qaActive && !verifyActive) return json({ openapi:"3.1.0", info:{title:"ATLAS API",version:"1.0.0",description:"Paid ATLAS offers are paused; no paid endpoint is available. Do not submit payment. Free previews: POST " + origin + "/preview (data QA) and POST " + origin + VERIFY_PREVIEW.path + " (ATLAS Verify, up to 10 emails or 1 domain, truncated evidence).",contact}, servers:[{url:origin}], paths:{} },200);
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
+      if (!qaActive && !verifyActive) return json({ openapi:"3.1.0", info:{title:"ATLAS API",version:"1.0.0",description:"Paid ATLAS offers are paused; no paid endpoint is available. Do not submit payment. Free previews: POST " + origin + "/preview (data QA) and POST " + origin + VERIFY_PREVIEW.path + " (ATLAS Verify, up to 10 emails or 1 domain, truncated evidence).",contact}, servers:[{url:origin}], paths:{} },200,DISCOVERY_CACHE);
       const wallet = String(env.ATLAS_WALLET_ADDRESS || "");
       const accepts = PAID_TIERS.map((tier:any) => ({
         scheme: "exact", network: "eip155:8453",
@@ -514,18 +533,25 @@ export default {
           } : {}),
           ...(verifyActive ? verifyOpenApiPaths(origin, wallet) : {}),
         }
-      }));
+      }),200,DISCOVERY_CACHE);
     }
     if (pathname === "/llms.txt" && request.method === "GET") {
-      if (!await atlasOfferIsActive(env.DB, env, request.url) && !await atlasVerifyIsActive(env.DB, env, request.url)) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.008 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\nPublic MCP (free tools: catalog, previews, x402 instructions): " + origin + PUBLIC_MCP_PATH + "\n",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
-      await ensureGrowthAssets(env.DB,origin); const a=await getGrowthAsset(env.DB,"llms.txt");
-      return new Response(a?.content||"# ATLAS",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
+      if (!qaActive && !verifyActive) return new Response("# ATLAS\n\nStatus: paid offers PAUSED. No paid ATLAS service is currently available. Do not submit payment.\n\nOfficial offer (paused): " + OFFER_PRODUCT_ID + " — deterministic pre-import QA (audit report + cleaned file + change log). Free preview QA up to 100 rows, cleaned output truncated to 10 rows, nothing stored; trial 0.01 USDC up to 200 rows (one per customer); agent 1 USDC up to 1,000 rows; standard " + STANDARD_TIER.price_usdc + " USDC up to " + STANDARD_TIER.max_rows + " rows.\nATLAS Verify (paused): email/domain verification + public company enrichment; verify_email 0.002 USDC, verify_emails_batch 0.04 USDC up to 100 emails, verify_domain 0.002 USDC, enrich_company 0.008 USDC.\nPreview: " + origin + "/preview\nVerify preview: " + origin + VERIFY_PREVIEW.path + "\nHuman page: " + origin + "/offer\nSupport: " + origin + "/support\nDemand status: " + origin + "/demand/status\nPublic MCP (free tools: catalog, previews, x402 instructions): " + origin + PUBLIC_MCP_PATH + "\n",{headers:{"content-type":"text/plain; charset=utf-8",...DISCOVERY_CACHE}});
+      const assets = await discoveryAssets(env.DB, origin);
+      return new Response(assets.llms,{headers:{"content-type":"text/plain; charset=utf-8",...DISCOVERY_CACHE}});
     }
     if ((pathname === "/favicon.ico" || pathname === "/favicon.svg") && request.method === "GET") return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0b1220"/><text x="32" y="44" font-family="Arial,sans-serif" font-size="36" font-weight="bold" fill="#f5c518" text-anchor="middle">A</text></svg>', {headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
     if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /catalog.json\nAllow: /llms.txt\nAllow: /sitemap.xml\nDisallow: /dev/\nDisallow: /bridge/\nDisallow: /webhook/\n\nSitemap: " + origin + "/sitemap.xml\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/402index-verify.txt" && request.method === "GET") return new Response("f527be27c7db978f2abaa3b4acd1a396f726f0f1ef33da1b3912ae76ad548a95", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
-    if (pathname === "/.well-known/a2a-marketplace-claim.txt" && request.method === "GET") return new Response("handora_claim_9cd3f65216acc3954a6da5137adf8896\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+    if (pathname === "/.well-known/a2a-marketplace-claim.txt" && request.method === "GET") return new Response([
+      "handora_claim_9cd3f65216acc3954a6da5137adf8896", // ol_7a0dca911ca4d8c0 ATLAS Verify /v1/verify/email (live; never remove, keep first)
+      // Append one line per additional Handora listing; never replace line 1.
+    ].join("\n") + "\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
         if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/agent-card.json", "/.well-known/x402", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
@@ -533,7 +559,7 @@ export default {
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }
     if (pathname.startsWith("/r/") && request.method === "GET") { const code=decodeURIComponent(pathname.slice(3)).slice(0,100); await trackReferral(env.DB,{code,path:pathname,user_agent:request.headers.get("user-agent"),source:request.headers.get("referer")}); return Response.redirect(origin+"/catalog.json?ref="+encodeURIComponent(code),302); }
-    if (pathname === "/a2a" && request.method === "GET" && !await atlasOfferIsActive(env.DB, env, request.url)) return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json","cache-control":"no-store"}});
+    if (pathname === "/a2a" && request.method === "GET" && !await atlasOfferIsActive(env.DB, env, request.url)) return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json",...DISCOVERY_CACHE}});
     if (pathname === "/a2a") {
       if (request.method === "POST") {
         const limited = rateLimit(request, { bucket: "a2a", limit: 30, windowMs: 60_000 });
@@ -551,8 +577,10 @@ export default {
       return handleA2A(request,env);
     }
     if (pathname === "/commerce.json" && request.method === "GET") {
-      const qaActive = await atlasOfferIsActive(env.DB, env, request.url);
-      const verifyActive = await atlasVerifyIsActive(env.DB, env, request.url);
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
       if (!qaActive && !verifyActive) return json({schema_version:"atlas.commerce.v1",provider:"ATLAS",audience:"AI agents and agent systems",product_id:OFFER_PRODUCT_ID,offer_status:"PAUSED",pricing:null,offer:publicOfferSummary({active:false,origin}),verify:publicVerifySummary({active:false,origin}),protocols:{mcp:origin+"/mcp",mcp_public:origin+PUBLIC_MCP_PATH,a2a:origin+"/a2a"},payment:null,safety:{outbound_spend_usdc:0,external_outreach:"FOUNDER_CONTROLLED",automatic_payouts:false}});
       return json(commerceManifest(origin,{wallet:env.ATLAS_WALLET_ADDRESS,qaActive,verifyActive}));
     }

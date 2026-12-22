@@ -87,6 +87,19 @@ export async function ensureAutonomySchema(db){
   }
 }
 
+// CEO cycle 44 (shelf latency): per-isolate memo for the request hot path.
+// ensureAutonomySchema() itself stays per-call for internal/test callers
+// that hand it fresh DB handles; the Worker fetch handler uses this
+// once-per-isolate variant so only the first request pays ~26 D1 writes.
+// A failed init clears the memo so the next request retries.
+let autonomySchemaReady=null;
+export function ensureAutonomySchemaOnce(db){
+  if(!autonomySchemaReady){
+    autonomySchemaReady=ensureAutonomySchema(db).catch((e)=>{autonomySchemaReady=null;throw e;});
+  }
+  return autonomySchemaReady;
+}
+
 export async function listCapabilities(db,{kind,limit=100}={}){
   await ensureAutonomySchema(db);
   const n=Math.min(200,Math.max(1,Number(limit||100)));

@@ -18,7 +18,7 @@ import {
   verifyMcpPaymentInstructions, publicVerifySummary, verifyAgentSkill, withOpenApiResponseSchemas,
 } from '../src/verify/catalog.js';
 import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from '../src/verify/handler.js';
-import { buildCatalog, ensureGrowthAssets, getGrowthAsset } from '../src/autonomy/p2.js';
+import { buildCatalog, ensureGrowthAssets } from '../src/autonomy/p2.js';
 import { commerceManifest } from '../src/autonomy/p3.js';
 import { agentCard } from '../src/autonomy/p1.js';
 import { MCP_TOOLS, REQUIRED_SCOPE_BY_TOOL, FOUNDER_GATED_TOOLS } from '../src/mcp/tools-registry.js';
@@ -569,7 +569,12 @@ test('discovery: catalog/commerce/agent-card/llms carry verify only when active'
   assert.equal(catalog.discovery.verify_operations.verify_email, ORIGIN + '/v1/verify/email');
 
   await ensureGrowthAssets(db, ORIGIN);
-  const llms = (await getGrowthAsset(db, 'llms.txt')).content;
+  // Read the persisted asset straight from DB: getGrowthAsset was removed in
+  // cycle 44 when GET routes stopped reading growth_assets (dead export).
+  const llmsRow = db._sqlite.prepare(
+    "SELECT content FROM growth_assets WHERE slug=? AND status='PUBLISHED'").get('llms.txt');
+  assert.ok(llmsRow, 'llms.txt growth asset persisted as PUBLISHED');
+  const llms = llmsRow.content;
   assert.match(llms, /ATLAS Verify verify_emails_batch \(0\.04 USDC\/call/);
   assert.match(llms, /Malformed input is refused before settlement/);
 

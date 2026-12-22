@@ -10,7 +10,13 @@ import { readFileSync } from 'node:fs';
 
 const indexTs = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
 
-test('a2a-marketplace claim route serves the exact Handora claim token', () => {
+test('a2a-marketplace claim route serves the exact Handora claim token first', () => {
   assert.ok(indexTs.includes('pathname === "/.well-known/a2a-marketplace-claim.txt"'));
-  assert.ok(indexTs.includes('new Response("handora_claim_9cd3f65216acc3954a6da5137adf8896\\n"'));
+  // Cycle 44: token array, live Verify token stays the first entry exactly,
+  // body is newline-joined and ends with a newline (multi-token ready).
+  const route = indexTs.slice(indexTs.indexOf('/.well-known/a2a-marketplace-claim.txt'));
+  const firstToken = route.indexOf('"handora_claim_9cd3f65216acc3954a6da5137adf8896"');
+  assert.ok(firstToken > -1);
+  assert.ok(route.indexOf('handora_claim_', firstToken + 50) === -1, 'no extra tokens yet');
+  assert.ok(route.includes('].join("\\n") + "\\n"'));
 });

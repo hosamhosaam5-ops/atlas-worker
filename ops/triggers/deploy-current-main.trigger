@@ -38,3 +38,5 @@ CEO cycle 42 (2026-12-21): deploy Handora claim proof route /.well-known/a2a-mar
 CEO cycle 43 (2026-12-21): deploy Handora claim proof fix (serve handora_claim_<hex> plus claim_<hex> forms; discovery only; no pricing/payment/data change).
 CEO cycle 43b (2026-12-21): deploy exact handora_claim_<hex> claim file body.
 CEO cycle 43c (2026-12-21): deploy fresh Handora claim token for ATLAS Verify listing ol_7a0dca911ca4d8c0.
+
+CEO cycle 44 shelf deploy 2026-12-22: deploy merged main (per-isolate schema memo, zero-write catalog/llms discovery cache, parallel product gates, discovery cache-control, intent metadata, Handora token array; no pricing/payment/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and 402 challenges still correct.

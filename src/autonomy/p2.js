@@ -6,7 +6,16 @@ import { OFFER_PRODUCT_ID, PAID_TIERS, publicOfferSummary } from '../core/offer.
 import { VERIFY_PRODUCT_ID, VERIFY_OPERATIONS, VERIFY_PREVIEW, publicVerifySummary } from '../verify/catalog.js';
 function catalogTiers(){return PAID_TIERS.map(t=>({id:t.id,price_usdc:t.price_usdc,max_rows:t.max_rows,per_customer_limit:t.per_customer_limit}));}
 
-async function ensureP2Schema(db){
+// CEO cycle 44: memoized per isolate (reset on error) so growth/discovery
+// paths never repay schema writes within an isolate's lifetime.
+let p2SchemaReady=null;
+function ensureP2Schema(db){
+  if(!p2SchemaReady){
+    p2SchemaReady=initP2Schema(db).catch((e)=>{p2SchemaReady=null;throw e;});
+  }
+  return p2SchemaReady;
+}
+async function initP2Schema(db){
   await db.prepare(`CREATE TABLE IF NOT EXISTS growth_runs (
     run_id TEXT PRIMARY KEY, status TEXT NOT NULL, signals_found INTEGER NOT NULL DEFAULT 0,
     actions_ready INTEGER NOT NULL DEFAULT 0, partner_signals INTEGER NOT NULL DEFAULT 0,
@@ -36,13 +45,14 @@ async function activeProducts(db){
 }
 
 export async function buildCatalog(db,origin){
-  await ensureP2Schema(db);
+  // Read-only: products come from migrations/activation, so building the
+  // catalog must not issue schema writes (cycle 44 shelf latency).
   const products=await activeProducts(db);
   const verifyActive=products.some(p=>p.product_id===VERIFY_PRODUCT_ID);
   return {
     schema_version:'atlas.catalog.v1',
     provider:'ATLAS',
-    audience:'AI agents and agent systems',
+    audience:'AI agents and humans — teams cleaning CSV/XLSX lead lists before CRM import, and agents verifying email lists or enriching companies before outreach',
     discovery:{agent_card:origin+'/.well-known/agent-card.json',a2a:origin+'/a2a',mcp:origin+'/mcp',mcp_public:origin+'/mcp/public',x402:origin+'/x402/'+OFFER_PRODUCT_ID,openapi:origin+'/openapi.json',verify_preview:origin+VERIFY_PREVIEW.path,...(verifyActive?{verify_operations:Object.fromEntries(VERIFY_OPERATIONS.map(op=>[op.id,origin+op.path]))}:{})},
     offer:publicOfferSummary({active:products.some(p=>p.product_id===OFFER_PRODUCT_ID),origin}),
     verify:publicVerifySummary({active:verifyActive,origin}),
@@ -76,16 +86,14 @@ export async function buildCatalog(db,origin){
   };
 }
 
-export async function ensureGrowthAssets(db,origin){
-  await ensureP2Schema(db);
-  const catalog=await buildCatalog(db,origin);
+export function buildLlms(catalog,origin){
   const qaActive=catalog.products.some(p=>p.id===OFFER_PRODUCT_ID);
   const verifyActive=catalog.products.some(p=>p.id===VERIFY_PRODUCT_ID);
-  const llms=[
+  return [
     '# ATLAS',
     '',
-    ...(qaActive?['ATLAS provides deterministic pre-import QA for humans and AI agents: audit report, cleaned CSV/XLSX file, and change log, delivered immediately in the API/A2A response. Email delivery is not promised.','']:[]),
-    ...(verifyActive?['ATLAS Verify provides email/domain verification and public company enrichment: syntax, disposable/free/role checks, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source profiles with per-field provenance. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.','']:[]),
+    ...(qaActive?['ATLAS provides deterministic CSV/XLSX data-quality QA and cleaning before CRM import for humans and AI agents: dedupe and clean a lead list, then get an audit report, cleaned file, and change log immediately in the API/A2A response. Email delivery is not promised.','']:[]),
+    ...(verifyActive?['ATLAS Verify provides email verification, domain verification and public company enrichment for lead-list cleaning before outreach: syntax, disposable/free/role checks, typo suggestions, live MX/SPF/DMARC DNS evidence, RDAP, and homepage public-source profiles with per-field provenance. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.','']:[]),
     '## Discovery',
     '- Agent Card: '+origin+'/.well-known/agent-card.json',
     '- A2A: '+origin+'/a2a',
@@ -107,10 +115,38 @@ export async function ensureGrowthAssets(db,origin){
     ...(verifyActive?['ATLAS Verify is fixed per-operation pricing via x402 in USDC on Base: verify_email 0.002, verify_emails_batch (up to 100) 0.04, verify_domain 0.002, enrich_company 0.008. Malformed input is refused before settlement and never charged. Inputs are not stored.']:[]),
     '',
     '## Current product',
-    ...catalog.products.map(p=>'- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description),
+    // Lead with the cheapest entry price (trial 0.01) before the standard
+    // tier so shelf readers do not anchor on 15 USDC (cycle 44).
+    ...catalog.products.map(p=>p.id===OFFER_PRODUCT_ID
+      ? '- '+p.id+': '+p.name+' — trial 0.01 USDC up to 200 rows (once per customer), agent 1 USDC up to 1,000 rows, standard 15 USDC up to 5,000 rows; '+p.description
+      : '- '+p.id+': '+p.name+' — '+p.price_usdc+' USDC; '+p.description),
     ...(qaActive?['','## Official offer tiers (one engine, price scales with rows)',
     ...catalog.offer.tiers.map(t=>'- '+t.id+': '+t.price_usdc+' USDC, up to '+t.max_rows+' rows'+(t.per_customer_limit?' (one per customer)':''))]:[])
   ].join('\n');
+}
+
+// CEO cycle 44: discovery assets for GET /catalog.json + /llms.txt are
+// built in memory and cached per isolate for 300s — zero D1 writes on the
+// hot path. The DB asset write stays in the growth cycle
+// (ensureGrowthAssets). Callers still run the fresh product gates before
+// serving, and settlement re-checks ACTIVE in DB before charging, so a
+// pause can never result in a charge through a stale asset.
+let discoveryCache=null;
+export async function discoveryAssets(db,origin){
+  const now=Date.now();
+  if(discoveryCache&&discoveryCache.origin===origin&&now-discoveryCache.at<300_000){
+    return discoveryCache.value;
+  }
+  const catalog=await buildCatalog(db,origin);
+  const value={catalog,llms:buildLlms(catalog,origin)};
+  discoveryCache={origin,at:now,value};
+  return value;
+}
+
+export async function ensureGrowthAssets(db,origin){
+  await ensureP2Schema(db);
+  const catalog=await buildCatalog(db,origin);
+  const llms=buildLlms(catalog,origin);
   const assets=[
     ['catalog','catalog.json','ATLAS machine-readable service catalog',JSON.stringify(catalog,null,2)],
     ['llms','llms.txt','ATLAS machine-readable discovery guide',llms]
@@ -120,11 +156,6 @@ export async function ensureGrowthAssets(db,origin){
       .bind('asset_'+type, type, slug, title, content).run();
   }
   return {ok:true,assets:assets.map(x=>({asset_type:x[0],slug:x[1],status:'PUBLISHED'}))};
-}
-
-export async function getGrowthAsset(db,slug){
-  await ensureP2Schema(db);
-  return await db.prepare("SELECT asset_type,slug,title,content,status,updated_at FROM growth_assets WHERE slug=? AND status='PUBLISHED'").bind(String(slug)).first();
 }
 
 async function discoverPartners(db){
