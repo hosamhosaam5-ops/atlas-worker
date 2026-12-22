@@ -103,11 +103,11 @@ function landingHead({ active = false, verifyActive = active, origin = '' } = {}
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <meta property="og:type" content="website">
-<meta property="og:title" content="${escapeHtml(OFFICIAL_OFFER.name)} + ATLAS Verify">
+<meta property="og:title" content="ATLAS — Email Verification, Company Enrichment &amp; Pre-Import Data QA (x402/MCP)">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${escapeHtml(canonical)}">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="${escapeHtml(OFFICIAL_OFFER.name)} + ATLAS Verify">
+<meta name="twitter:title" content="ATLAS — Email Verification, Company Enrichment &amp; Pre-Import Data QA (x402/MCP)">
 <meta name="twitter:description" content="${escapeHtml(description)}">
 <script type="application/ld+json">${jsonLd}</script>`;
 }
@@ -144,7 +144,7 @@ export function renderLandingPage({ active = false, verifyActive = active, origi
        <div dir="ltr"><strong>The offer is currently PAUSED.</strong> Do not submit payment — no paid order will be accepted right now.</div></div>`;
   const body = `
 <h1>ATLAS — فحص جودة البيانات قبل الاستيراد</h1>
-<div dir="ltr"><h2>ATLAS Pre-Import Data QA</h2></div>
+<div dir="ltr"><h2>ATLAS — Email Verification, Company Enrichment &amp; Pre-Import Data QA (x402/MCP)</h2></div>
 ${statusBlock}
 <p>فحص حتمي (deterministic) قبل استيراد ملفات CSV وXLSX: تقرير تدقيق (audit)،
 ملف نظيف (إزالة المسافات الزائدة، تحويل الخلايا الفارغة إلى قيم فارغة صريحة، حذف الصفوف المكررة تماماً)،
@@ -246,7 +246,7 @@ The preview is free and your data is not stored — it is processed in memory an
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·
 <a href="/demand/status">demand status</a></p>`;
-  return pageShell(OFFICIAL_OFFER.name, body, landingHead({ active, verifyActive, origin }));
+  return pageShell('ATLAS — Email Verification, Company Enrichment & Pre-Import Data QA (x402/MCP)', body, landingHead({ active, verifyActive, origin }));
 }
 
 export function renderSupportPage({ active = false } = {}) {

@@ -255,7 +255,7 @@ export function verifyAgentSkill(origin) {
       + VERIFY_LIMITS.preview_max_emails + ' emails or 1 domain, truncated evidence, nothing stored). '
       + VERIFY_OPERATIONS.map((op) => op.id + ' ' + op.price_usdc + ' USDC POST ' + origin + op.path).join('; ')
       + '. Pay per call in USDC on Base via x402. No SMTP probe; catch-all unknown; accept = low observed risk, not guaranteed delivery.',
-    tags: ['email-verification', 'domain-verification', 'company-enrichment', 'data-quality', 'ai-agents', 'machine-readable'],
+    tags: ['email-verification', 'domain-verification', 'company-enrichment', 'email-list-cleaning', 'lead-list', 'x402', 'mcp', 'data-quality', 'ai-agents', 'machine-readable'],
     examples: [
       'Preview-verify these 5 emails free and show verdicts.',
       'Batch-verify 100 emails via x402 (0.04 USDC) and return accept/review/reject counts.',
