@@ -3,6 +3,8 @@
 **Prepared:** 2026-11-20  
 **Purpose:** Owner-reviewable text and evidence for future directory-card updates. This file does not publish or edit any external listing.
 
+> **Superseded wallet note (2026-12-24):** the receiving-wallet address in this dated evidence package is historical and must not be used for new payments. The founder-approved ATLAS x402 payTo is now `0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb` (USDC on Base), configured in `wrangler.toml` and `src/core/money.js`.
+
 ## Public service card
 
 **Name:** ATLAS Clean v1  

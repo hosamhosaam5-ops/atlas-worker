@@ -52,7 +52,7 @@ BOUNTYBOOK_PROVIDER = "MOCK"
 # FOUNDER_IDENTITY may override it; unset = FOUNDER_OAUTH_SUB is used.
 FOUNDER_OAUTH_SUB = "d11ad887-43fa-51fb-95f2-dee77ccdd3e2"
 # Founder-approved public receiving wallet for x402. This is a public address, not a private key.
-ATLAS_WALLET_ADDRESS = "0x59Ea688b36464133E71873d8BeE8Fcb3BC369383"
+ATLAS_WALLET_ADDRESS = "0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb"
 # ATLAS_GIT_SHA is injected from GITHUB_SHA by deployment workflows; do not pin it here.
 
 # Secrets (founder enters via `wrangler secret put`, never in this file):

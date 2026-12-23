@@ -48,7 +48,7 @@ The Worker code caps each preview response at 10 rows and implements a best-effo
 ## Paid route: x402 v2 upfront settlement
 
 - `POST /x402/clean_v1` returns HTTP 402 with the base64-encoded `PAYMENT-REQUIRED` header when no acceptable `PAYMENT-SIGNATURE` is supplied.
-- The advertised requirement is `exact` / EIP-3009 on Base mainnet (`eip155:8453`): 0.01 USDC = `10000` six-decimal base units, USDC contract `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payee `0x59Ea688b36464133E71873d8BeE8Fcb3BC369383`.
+- The advertised requirement is `exact` / EIP-3009 on Base mainnet (`eip155:8453`): 0.01 USDC = `10000` six-decimal base units, USDC contract `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payee `0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb`.
 - The requirement explicitly selects `paymentFlow: upfront`. The Worker calls only the facilitator `POST /settle` endpoint; it does not call `/verify`. A cleaned result is returned only after a successful settlement response has a valid transaction hash, the expected Base network, and a payer matching the signed authorization.
 - Input format, file-size, and row-count validation occur in memory before settlement so malformed/oversized inputs are rejected without a payment attempt. The prepared result is not returned before successful settlement.
 - The facilitator receives only the x402 payment payload and the fixed payment requirements. It never receives CSV/JSON file bytes, cleaned rows, or change lists. Application code does not log request bodies, payment payloads, facilitator error bodies, or file content.

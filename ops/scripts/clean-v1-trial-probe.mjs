@@ -170,7 +170,7 @@ async function postUnpaid402(baseUrl, fetchImpl) {
     accepted?.network === 'eip155:8453' &&
     accepted?.amount === '10000' &&
     String(accepted?.asset || '').toLowerCase() === '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' &&
-    String(accepted?.payTo || '').toLowerCase() === '0x59ea688b36464133e71873d8bee8fcb3bc369383' &&
+    String(accepted?.payTo || '').toLowerCase() === '0x8c2afa56fc7474c9902f7bbf43eabe642c06e8fb' &&
     accepted?.extra?.paymentFlow === 'upfront' &&
     accepted?.extra?.assetTransferMethod === 'eip3009';
 

@@ -10,7 +10,7 @@
 // and the Clean v1 payTo). The legacy wallet that used to appear in docs and
 // in the orders/payment.js test fallback is intentionally NOT used for
 // receiving payments anymore.
-export const ATLAS_PAY_TO_WALLET = '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383';
+export const ATLAS_PAY_TO_WALLET = '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb';
 
 // Founder signing wallet expected by the SIWE / BountyBook identity bridges.
 // This is an identity check for external platforms, NOT a payment recipient;

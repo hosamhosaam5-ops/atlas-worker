@@ -217,7 +217,7 @@ test('quotes expire by default in 7 days and claim exactly once', async () => {
 
 test('payment requires >=2 confirmations; pending is not a failure; mock passes', async () => {
   assert.equal(REQUIRED_CONFIRMATIONS, 2);
-  const meta = { wallet: '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383', usdc_contract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', expected_amount: 1 };
+  const meta = { wallet: '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb', usdc_contract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', expected_amount: 1 };
   const tx = '0x' + '1'.repeat(64);
   const ok = evaluatePaymentSafe(await fetchReceipt({ PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: 'valid' }, tx), meta, tx, '0x2105');
   assert.equal(ok.payment_status, 'PAID');
