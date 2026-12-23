@@ -29,7 +29,7 @@ test('x402 requirements bind exact Base chain, USDC contract, payTo and 15 USDC 
     scheme: 'exact', network: 'eip155:8453', amount: '15000000',
     asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
     payTo: '0x1111111111111111111111111111111111111111',
-    maxTimeoutSeconds: 300, extra: { name: 'USDC', version: '2', tier_id: 'custom', max_rows: 5000, per_customer_limit: null },
+    maxTimeoutSeconds: 300, extra: { name: 'USD Coin', version: '2', tier_id: 'custom', max_rows: 5000, per_customer_limit: null },
   });
   assert.equal(req.resource.url, 'https://atlas.test/x402/atlas_test_fixture_data_qa');
 });

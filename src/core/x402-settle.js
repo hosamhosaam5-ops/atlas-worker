@@ -43,7 +43,7 @@ export function paymentRequirementsMatch(accepted, requirements) {
 // PAYMENT-REQUIRED challenge header.
 export async function settleX402Payment({
   db, env, fetchFn = fetch, paymentPayload, paymentRequirements,
-  productId, priceSource, operationId = null,
+  discovery = null, productId, priceSource, operationId = null,
 }) {
   const nonce = String(paymentPayload.payload?.authorization?.nonce || '').trim();
   if (!nonce) {
@@ -71,8 +71,16 @@ export async function settleX402Payment({
       .bind(JSON.stringify({ nonce, product_id: productId, operation_id: operationId, ...payload }), nonceKey).run();
   };
 
-  const facilitator = String(env?.X402_FACILITATOR_URL || 'https://facilitator.openx402.ai').replace(/\/$/, '');
-  const facilitatorBody = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements });
+  const facilitator = String(env?.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, '');
+  // Bazaar catalogs read the declaration from the payment payload. If the
+  // buyer's client dropped resource/extensions, re-attach our own declared
+  // discovery metadata so a cataloging facilitator can index the endpoint.
+  const facilitatorPayload = discovery ? {
+    ...paymentPayload,
+    resource: paymentPayload.resource || discovery.resource,
+    extensions: paymentPayload.extensions || discovery.extensions,
+  } : paymentPayload;
+  const facilitatorBody = JSON.stringify({ x402Version: 2, paymentPayload: facilitatorPayload, paymentRequirements });
 
   let verifyResponse;
   try {

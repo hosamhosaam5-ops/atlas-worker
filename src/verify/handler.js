@@ -235,6 +235,7 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   const settlement = await settleX402Payment({
     db: env.DB, env, fetchFn, paymentPayload,
     paymentRequirements: requirements.accepts[0],
+    discovery: { resource: requirements.resource, extensions: requirements.extensions },
     productId: VERIFY_PRODUCT_ID,
     priceSource: operation.price_source,
     operationId: operation.id,

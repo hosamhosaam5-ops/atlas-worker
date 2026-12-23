@@ -29,6 +29,8 @@ export const VERIFY_CANONICAL_PRICE_USDC = 0.002;
 export const VERIFY_OPERATIONS = Object.freeze([
   Object.freeze({
     id: 'verify_email',
+    service_name: 'ATLAS Email Verify',
+    tags: ['email-verification', 'verify-email', 'deliverability', 'mx-check', 'spf-dmarc'],
     path: '/v1/verify/email',
     method: 'POST',
     price_usdc: 0.002,
@@ -43,6 +45,8 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'verify_emails_batch',
+    service_name: 'ATLAS Batch Email Verify',
+    tags: ['email-verification', 'batch-email-verification', 'deliverability', 'mx-check', 'lead-verification'],
     path: '/v1/verify/emails',
     method: 'POST',
     price_usdc: 0.04,
@@ -63,6 +67,8 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'verify_domain',
+    service_name: 'ATLAS Domain Verify',
+    tags: ['domain-verification', 'dns', 'mx-check', 'spf-dmarc', 'rdap'],
     path: '/v1/verify/domain',
     method: 'POST',
     price_usdc: 0.002,
@@ -77,6 +83,8 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'enrich_company',
+    service_name: 'ATLAS Company Enrichment',
+    tags: ['company-enrichment', 'lead-enrichment', 'company-research', 'domain-enrichment', 'firmographics'],
     path: '/v1/enrich/company',
     method: 'POST',
     price_usdc: 0.008,
@@ -119,7 +127,7 @@ export function verifyAccepts(origin, operation, wallet) {
     payTo: wallet,
     maxTimeoutSeconds: 300,
     extra: {
-      name: 'USDC', version: '2',
+      name: 'USD Coin', version: '2',
       product_id: VERIFY_PRODUCT_ID,
       operation_id: operation.id,
       price_usdc: operation.price_usdc,
@@ -140,8 +148,8 @@ export function verifyRequirements(origin, operation, wallet) {
         + 'POST JSON ' + JSON.stringify(operation.request_example)
         + ' with a PAYMENT-SIGNATURE for the exact amount. Malformed input is refused before settlement and never charged.',
       mimeType: 'application/json',
-      serviceName: 'ATLAS Verify',
-      tags: ['email-verification', 'domain-verification', 'company-enrichment', 'ai-agent'],
+      serviceName: operation.service_name,
+      tags: operation.tags,
     },
     accepts: verifyAccepts(origin, operation, wallet),
     extensions: bazaarExtension({ body: operation.request_example, bodySchema: operation.input_schema }),

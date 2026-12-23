@@ -57,3 +57,24 @@ test('data-QA paid challenge carries extensions.bazaar with a copyable body', ()
   assert.match(Buffer.from(body.file_base64, 'base64').toString('utf8'), /jane@acme\.com/);
   assertBazaar(qaBazaarExtension(), 'qaBazaarExtension');
 });
+
+test('paid challenges carry catalog-valid service metadata and USD Coin domain', () => {
+  const challenges = VERIFY_OPERATIONS.map((op) => verifyRequirements(ORIGIN, op, WALLET));
+  challenges.push(x402Requirements(ORIGIN, { wallet: WALLET, asset: '0x' + '2'.repeat(40) }));
+  for (const challenge of challenges) {
+    const { serviceName, tags, description } = challenge.resource;
+    assert.ok(serviceName.length <= 32, serviceName);
+    assert.ok(/^[\x20-\x7e]+$/.test(serviceName), serviceName);
+    assert.ok(tags.length >= 1 && tags.length <= 5, JSON.stringify(tags));
+    for (const tag of tags) {
+      assert.ok(tag.length <= 32 && /^[\x20-\x7e]+$/.test(tag), tag);
+    }
+    assert.ok(description.length > 40);
+    for (const accept of challenge.accepts) {
+      assert.equal(accept.extra.name, 'USD Coin');
+      assert.equal(accept.extra.version, '2');
+    }
+  }
+  const serviceNames = new Set(challenges.map((c) => c.resource.serviceName));
+  assert.equal(serviceNames.size, challenges.length, 'each endpoint has its own serviceName');
+});

@@ -473,7 +473,7 @@ export default {
         scheme: "exact", network: "eip155:8453",
         amount: String(Math.round(tier.price_usdc * 1e6)),
         asset: BASE_USDC_CONTRACT, payTo: wallet, maxTimeoutSeconds: 300,
-        extra: { name: "USDC", version: "2", tier_id: tier.id, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit },
+        extra: { name: "USD Coin", version: "2", tier_id: tier.id, max_rows: tier.max_rows, per_customer_limit: tier.per_customer_limit },
       }));
       const paymentInfo = {
         protocol: "x402", version: 2, network: "eip155:8453", asset: BASE_USDC_CONTRACT, payTo: wallet,
@@ -811,8 +811,9 @@ export default {
         return json({ ok: false, error: "PAYMENT_NONCE_ALREADY_USED" }, 409);
       }
 
-      const facilitator = String(env.X402_FACILITATOR_URL || "https://facilitator.openx402.ai").replace(/\/$/, "");
-      const facilitatorBody = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements });
+      const facilitator = String(env.X402_FACILITATOR_URL || "https://facilitator.payai.network").replace(/\/$/, "");
+      const facilitatorPayload = { ...paymentPayload, resource: paymentPayload.resource || req.resource, extensions: paymentPayload.extensions || req.extensions };
+      const facilitatorBody = JSON.stringify({ x402Version: 2, paymentPayload: facilitatorPayload, paymentRequirements });
       let verifyResponse;
       try { verifyResponse = await fetch(facilitator + "/verify", { method: "POST", headers: { "content-type": "application/json" }, body: facilitatorBody, signal: AbortSignal.timeout(15000) }); } catch (e) {
         await env.DB.prepare("DELETE FROM execution_state WHERE idempotency_key=? AND status='SETTLEMENT_RESERVED'").bind(nonceKey).run();
