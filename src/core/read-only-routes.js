@@ -10,6 +10,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/support',
   '/checkout',
   '/demand/status',
+  '/.well-known/mcp.json',
   '/.well-known/agent-card.json',
   '/catalog.json',
   '/.well-known/x402',
