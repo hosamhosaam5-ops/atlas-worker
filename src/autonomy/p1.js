@@ -90,8 +90,8 @@ export function x402Requirements(origin,{product_id=OFFER_PRODUCT_ID,price_usdc=
   const selected=tier?tierById(tier):null;
   const tiers=selected&&selected.paid?[selected]:(price_usdc!==null&&price_usdc!==undefined?[{id:'custom',price_usdc:Number(price_usdc),max_rows:STANDARD_TIER.max_rows,per_customer_limit:null}]:PAID_TIERS);
   return {x402Version:2,error:'PAYMENT-SIGNATURE header is required',
-    resource:{url:origin+'/x402/'+encodeURIComponent(product_id),description:'CSV/XLSX data-quality audit and cleaning before CRM import: dedupe and clean lead lists, audit report + cleaned file + change log, delivered in the API/A2A response. Tiers: trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows.',mimeType:'application/json',serviceName:'ATLAS',tags:['csv','xlsx','data-quality','data-cleaning','crm-import','dedupe','lead-list','pre-import-qa','x402','mcp','ai-agent']},
-    accepts:tiers.map(t=>({scheme:'exact',network,amount:String(Math.round(Number(t.price_usdc)*1e6)),asset,payTo:wallet,maxTimeoutSeconds:300,extra:{name:'USDC',version:'2',tier_id:t.id,max_rows:t.max_rows,per_customer_limit:t.per_customer_limit}})),
+    resource:{url:origin+'/x402/'+encodeURIComponent(product_id),description:'CSV/XLSX data-quality audit and cleaning before CRM import: dedupe and clean lead lists, audit report + cleaned file + change log, delivered in the API/A2A response. Tiers: trial 0.01 USDC/200 rows once per customer, agent 1 USDC/1,000 rows, standard 15 USDC/5,000 rows.',mimeType:'application/json',serviceName:'ATLAS',tags:['csv','xlsx','data-quality','crm-import','dedupe']},
+    accepts:tiers.map(t=>({scheme:'exact',network,amount:String(Math.round(Number(t.price_usdc)*1e6)),asset,payTo:wallet,maxTimeoutSeconds:300,extra:{name:'USD Coin',version:'2',tier_id:t.id,max_rows:t.max_rows,per_customer_limit:t.per_customer_limit}})),
     extensions:qaBazaarExtension()};
 }
 export async function handleA2A(request,env){

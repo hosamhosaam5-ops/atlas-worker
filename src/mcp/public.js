@@ -167,7 +167,7 @@ function dataQaPaymentInstructions({ origin, qaActive, wallet, tierId }) {
         scheme: 'exact', network: BASE_NETWORK,
         amount: String(usdcToBaseUnits(t.price_usdc)),
         asset: BASE_USDC_CONTRACT, payTo: wallet, maxTimeoutSeconds: 300,
-        extra: { name: 'USDC', version: '2', tier_id: t.id, max_rows: t.max_rows, per_customer_limit: t.per_customer_limit },
+        extra: { name: 'USD Coin', version: '2', tier_id: t.id, max_rows: t.max_rows, per_customer_limit: t.per_customer_limit },
       })),
       extensions: qaBazaarExtension(),
     },
