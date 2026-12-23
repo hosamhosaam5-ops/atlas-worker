@@ -44,3 +44,5 @@ CEO cycle 44 shelf deploy 2026-12-22: deploy merged main (per-isolate schema mem
 CEO cycle 45 cold-start deploy 2026-12-22: deploy merged main e4da757 (PR #307: read/discovery routes skip schema DDL, write init as one D1 batch; no pricing/payment/data/QA-threshold change) after full test suite; verify /health git_sha equals GITHUB_SHA and re-measure cold/warm route latency.
 
 Founder-authorized MCP discovery fix 2026-12-24: deploy merged main with public GET/HEAD /.well-known/mcp.json mirroring server.json and pointing to /mcp/public; no pricing/payment/data change. Verify /health git_sha equals GITHUB_SHA and /.well-known/mcp.json returns 200 with the ATLAS registry manifest.
+
+Founder-approved ATLAS payout wallet change 2026-12-24: deploy merged main with x402 payTo changed to the founder-approved public USDC/Base recipient 0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb; no pricing, product, data, secret, or network/asset change. Verify /health git_sha equals GITHUB_SHA and every paid x402 challenge advertises the new payTo on eip155:8453 with the Base USDC contract.

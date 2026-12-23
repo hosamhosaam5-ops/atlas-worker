@@ -7,7 +7,7 @@ import {
 } from '../src/clean-v1/payment.js';
 
 const RESOURCE_URL = 'https://clean-v1.test/x402/clean_v1';
-const PAYEE = '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383';
+const PAYEE = '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const PAYER = '0x1111111111111111111111111111111111111111';
 const NONCE = '0x' + '2'.repeat(64);

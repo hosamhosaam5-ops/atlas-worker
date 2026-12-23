@@ -130,7 +130,7 @@ async function addQuote(db, email, amount) {
 // ================= 3. Base Payment Adapter =================
 (async function () {
   T('payment.config pinned USDC contract', USDC_CONTRACT === '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913');
-  T('payment.config pinned wallet', WALLET === '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383');
+  T('payment.config pinned wallet', WALLET === '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb');
   T('payment.config pinned decimals=6 network=eip155:8453', USDC_DECIMALS === 6 && BASE_NETWORK === 'eip155:8453');
   const meta = { wallet: WALLET, usdc_contract: USDC_CONTRACT, expected_amount: 1 };
   const env = (s) => ({ PAYMENT_PROVIDER: 'MOCK', PAYMENT_MOCK_SCENARIO: s });

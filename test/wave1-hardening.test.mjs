@@ -94,7 +94,7 @@ test('payment gate compares exact base units (one unit short fails)', () => {
 
 test('money constants deduplicated with effective values unchanged', async () => {
   // Effective production values are exactly what shipped before Wave 1.
-  assert.equal(ATLAS_PAY_TO_WALLET.toLowerCase(), '0x59ea688b36464133e71873d8bee8fcb3bc369383');
+  assert.equal(ATLAS_PAY_TO_WALLET.toLowerCase(), '0x8c2afa56fc7474c9902f7bbf43eabe642c06e8fb');
   assert.equal(BASE_USDC_CONTRACT.toLowerCase(), '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913');
   assert.equal(WALLET, ATLAS_PAY_TO_WALLET);
   assert.equal(USDC_CONTRACT, BASE_USDC_CONTRACT);

@@ -8,7 +8,7 @@ test('P3 manifest preserves zero-spend and x402 fail-closed posture', () => {
   assert.equal(m.pricing.mode, 'FIXED_TIERS');
   assert.match(m.order_endpoint, /\/x402\/atlas_ai_data_qa_v1$/);
   assert.equal(m.payment.x402_settlement, 'LIVE_WHEN_OFFER_ACTIVE');
-  assert.equal(m.payment.payTo, '0x59Ea688b36464133E71873d8BeE8Fcb3BC369383');
+  assert.equal(m.payment.payTo, '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb');
   assert.equal(m.safety.outbound_spend_usdc, 0);
 });
 
