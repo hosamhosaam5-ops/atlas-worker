@@ -78,6 +78,8 @@ import { handleFreePreview } from './human/preview.js';
 // @ts-ignore
 import { handlePublicMcp, PUBLIC_MCP_PATH } from './mcp/public.js';
 // @ts-ignore
+import { MCP_DISCOVERY_PATH, mcpDiscoveryDocument } from './mcp/discovery.js';
+// @ts-ignore
 import { getDemandStatus, startDemandWindow } from './autonomy/demand-status.js';
 // ATLAS Verify (2026-12-16): email/domain verification + company enrichment.
 // @ts-ignore
@@ -414,6 +416,12 @@ export default {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
       return json(await getDemandStatus(env.DB, { env: env as any, offerActive: active }));
     }
+    if (pathname === MCP_DISCOVERY_PATH && (request.method === "GET" || request.method === "HEAD")) {
+      return json(mcpDiscoveryDocument(origin), 200, {
+        ...DISCOVERY_CACHE,
+        "access-control-allow-origin": "*",
+      });
+    }
     if (pathname === "/.well-known/agent-card.json") {
       return new Response(JSON.stringify(await atlasAgentCard(env.DB, env, request.url, origin)),{headers:{"content-type":"application/json",...DISCOVERY_CACHE}});
     }
@@ -562,7 +570,7 @@ export default {
     ].join("\n") + "\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
         if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/agent-card.json", "/.well-known/x402", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
+      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/mcp.json", "/.well-known/agent-card.json", "/.well-known/x402", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
       const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }
