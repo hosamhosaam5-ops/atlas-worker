@@ -90,6 +90,8 @@ import { handleVerifyPreview, handleVerifyPaid, atlasVerifyIsActive } from './ve
 import { validateVerifyInput } from './verify/engine.js';
 // @ts-ignore
 import { needsAutonomySchema } from './core/read-only-routes.js';
+// @ts-ignore
+import { X402_MANIFEST_PATH, x402ManifestDocument } from './core/x402-manifest.js';
 
 interface Env {
   DB: D1Database;
@@ -436,6 +438,24 @@ export default {
       const assets = await discoveryAssets(env.DB, origin);
       return new Response(JSON.stringify(assets.catalog),{headers:{"content-type":"application/json",...DISCOVERY_CACHE}});
     }
+    // Conventional x402 manifest (cycle 64): directories such as Agent
+    // Bazaar validate x402Version + resources[].accepts[] at this path.
+    // Mirrors the live paid challenges; a product appears only while its
+    // ACTIVE gate is on. Public and free; no secrets, no contact email.
+    if (pathname === X402_MANIFEST_PATH && (request.method === "GET" || request.method === "HEAD")) {
+      const [qaActive, verifyActive] = await Promise.all([
+        atlasOfferIsActive(env.DB, env, request.url),
+        atlasVerifyIsActive(env.DB, env, request.url),
+      ]);
+      return json(x402ManifestDocument(origin, {
+        wallet: String(env.ATLAS_WALLET_ADDRESS || ""),
+        qaActive,
+        verifyActive,
+      }), 200, {
+        ...DISCOVERY_CACHE,
+        "access-control-allow-origin": "*",
+      });
+    }
     // Agent-native x402 discovery: Agent402 crawls the origin-level manifest
     // before probing paid routes. Keep this public and free; it contains no secrets.
     if (pathname === "/.well-known/x402" && request.method === "GET") {
@@ -570,7 +590,7 @@ export default {
     ].join("\n") + "\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
         if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/mcp.json", "/.well-known/agent-card.json", "/.well-known/x402", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
+      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/mcp.json", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402.json", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
       const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }

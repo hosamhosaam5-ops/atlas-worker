@@ -14,6 +14,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/.well-known/agent-card.json',
   '/catalog.json',
   '/.well-known/x402',
+  '/.well-known/x402.json',
   '/openapi.json',
   '/llms.txt',
   '/favicon.ico',

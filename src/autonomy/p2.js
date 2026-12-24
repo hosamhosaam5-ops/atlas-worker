@@ -106,6 +106,7 @@ export function buildLlms(catalog,origin){
     ...(verifyActive?VERIFY_OPERATIONS.map(op=>'- ATLAS Verify '+op.id+' ('+op.price_usdc+' USDC/call, x402): POST '+origin+op.path+' '+JSON.stringify(op.request_example)):[]),
     '- OpenAPI: '+origin+'/openapi.json',
     '- x402 discovery: '+origin+'/.well-known/x402',
+    '- x402 manifest: '+origin+'/.well-known/x402.json',
     '- Order status: '+origin+'/orders/{order_id}?tx_hash={tx_hash}',
     '- Human offer page: '+origin+'/offer',
     '- Support/refunds: '+origin+'/support',
