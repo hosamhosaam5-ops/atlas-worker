@@ -213,10 +213,14 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
 
   // Signature presence/format/amount before body parsing.
   const parsedSignature = parsePaymentSignatureHeader(request.headers.get('PAYMENT-SIGNATURE'));
-  if (!parsedSignature.ok) return challenge({ ok: false, error: parsedSignature.error });
+  // x402 v2: the 402 BODY must carry the full PaymentRequired object
+  // (resource + accepts), not only the PAYMENT-REQUIRED header — directory
+  // readers that POST the declared method parse the body for payment terms.
+  if (!parsedSignature.ok) return challenge({ ...requirements, ok: false, error: parsedSignature.error });
   const paymentPayload = parsedSignature.payload;
   if (!paymentRequirementsMatch(paymentPayload.accepted, requirements)) {
     return challenge({
+      ...requirements,
       ok: false, error: 'PAYMENT_REQUIREMENTS_MISMATCH',
       message: 'Amount must exactly match ' + operation.id + ': '
         + requirements.accepts[0].amount + ' base units (' + operation.price_usdc
@@ -242,7 +246,7 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   });
   if (!settlement.ok) {
     return settlement.paymentRequired
-      ? challenge(settlement.body, settlement.status)
+      ? challenge({ ...requirements, ...settlement.body }, settlement.status)
       : json(settlement.body, settlement.status);
   }
 
