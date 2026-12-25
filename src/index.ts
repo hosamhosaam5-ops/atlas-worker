@@ -91,6 +91,8 @@ import { validateVerifyInput } from './verify/engine.js';
 // @ts-ignore
 import { needsAutonomySchema } from './core/read-only-routes.js';
 // @ts-ignore
+import { SIGN_SARNAI_HTML } from './core/sign-sarnai-page.js';
+// @ts-ignore
 import { X402_MANIFEST_PATH, x402ManifestDocument } from './core/x402-manifest.js';
 
 interface Env {
@@ -584,6 +586,7 @@ export default {
     if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /catalog.json\nAllow: /llms.txt\nAllow: /sitemap.xml\nDisallow: /dev/\nDisallow: /bridge/\nDisallow: /webhook/\n\nSitemap: " + origin + "/sitemap.xml\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/402index-verify.txt" && request.method === "GET") return new Response("f527be27c7db978f2abaa3b4acd1a396f726f0f1ef33da1b3912ae76ad548a95", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+    if (pathname === "/sign-sarnai" && request.method === "GET") return new Response(SIGN_SARNAI_HTML, {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-robots-tag":"noindex"}});
     if (pathname === "/.well-known/agent-discovery-board.txt" && request.method === "GET") return new Response("adb-02795f1267f61b23b079734dc8e51f11e63ace72", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/a2a-marketplace-claim.txt" && request.method === "GET") return new Response([
       "handora_claim_9cd3f65216acc3954a6da5137adf8896", // ol_7a0dca911ca4d8c0 ATLAS Verify /v1/verify/email (live; never remove, keep first)

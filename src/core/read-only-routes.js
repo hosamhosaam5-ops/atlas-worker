@@ -24,6 +24,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/.well-known/402index-verify.txt',
   '/.well-known/a2a-marketplace-claim.txt',
   '/.well-known/agent-discovery-board.txt',
+  '/sign-sarnai',
   '/sitemap.xml',
   '/a2a',
   '/commerce.json',
