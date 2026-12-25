@@ -1,8 +1,8 @@
 // SarnAI Agent Discovery Board domain-ownership proof (2026-12-26).
 // Public proof token supplied by the founder from the official ownership
-// page for the ATLAS batch email verification listing; not a secret. The
+// page for the ATLAS company enrichment listing; not a secret. The
 // board fetches /.well-known/agent-discovery-board.txt and matches the
-// exact body. Previous token claimed the single verify-email listing.
+// exact body. Previous tokens claimed the verify-email and batch listings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,6 +12,6 @@ const readOnly = readFileSync(new URL('../src/core/read-only-routes.js', import.
 
 test('agent-discovery-board proof route serves the exact founder-supplied token', () => {
   assert.ok(indexTs.includes('pathname === "/.well-known/agent-discovery-board.txt"'));
-  assert.ok(indexTs.includes('"adb-663bbd3de0aad74df87b74a97c4ca391df939bd9"'));
+  assert.ok(indexTs.includes('"adb-02795f1267f61b23b079734dc8e51f11e63ace72"'));
   assert.ok(readOnly.includes("'/.well-known/agent-discovery-board.txt'"));
 });
