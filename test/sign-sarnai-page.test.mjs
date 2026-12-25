@@ -26,9 +26,20 @@ test('sign-sarnai items carry the three claimed listings with correct body hashe
     assert.equal(h, it.body_sha256, it.key);
   }
   // Cross-checked against Python canonicalization on 2026-12-26.
-  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, '2badffc21e99cc91a817d81006a5c962b4178b68c1877c6dc448aba6c5aaafcc');
-  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, '425f184a10d91dd7e2cc61965d924a7184ced56809929af6af20dc619480fd99');
-  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '3600d38f4bdbb09cd737e3af0dd1b585ede0aac38be1477a0b87a410f2152d72');
+  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, 'a33fbb83c293a8222091924d1ba9b3eca28fb610ef9226da7161dfec11981d44');
+  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'd791b2544ba988b29c44ea39f286d78e470a7a0ab2d8785f9aebe3832689e906');
+  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '576c64242bfd8d0155c22e5d08cb2eea651a9d68a64f26dac983bd22cefc8f56');
+});
+
+test('sign-sarnai patch bodies carry verification templates', () => {
+  for (const it of SIGN_SARNAI_ITEMS) {
+    assert.equal(it.body.output_schema.type, 'object', it.key);
+    assert.ok(Object.keys(it.body.output_schema.properties).length >= 2, it.key);
+    assert.equal(it.body.verification.enforce_rules, true, it.key);
+  }
+  assert.ok(SIGN_SARNAI_ITEMS[0].body.output_schema.properties.verdict);
+  assert.ok(SIGN_SARNAI_ITEMS[1].body.output_schema.properties.results);
+  assert.ok(SIGN_SARNAI_ITEMS[2].body.output_schema.properties.company);
 });
 
 test('sign-sarnai page signs the documented message and guards the wallet', () => {
