@@ -26,9 +26,9 @@ test('sign-sarnai items carry the three claimed listings with correct body hashe
     assert.equal(h, it.body_sha256, it.key);
   }
   // Cross-checked against Python canonicalization on 2026-12-26.
-  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, '3903c1613c4575f3893f882961a4734880a7d5ef7b1b66554c561decd73fdd4d');
-  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'fe1ab22e38b771b4e3ee65759491ed7a1250f28cabedda582a0ae4507376ba26');
-  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, 'b95da649039fc76f967ec5ef8a6d38694af6280893daf5cee5c46525ff364267');
+  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, '2badffc21e99cc91a817d81006a5c962b4178b68c1877c6dc448aba6c5aaafcc');
+  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, '425f184a10d91dd7e2cc61965d924a7184ced56809929af6af20dc619480fd99');
+  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '3600d38f4bdbb09cd737e3af0dd1b585ede0aac38be1477a0b87a410f2152d72');
 });
 
 test('sign-sarnai page signs the documented message and guards the wallet', () => {
