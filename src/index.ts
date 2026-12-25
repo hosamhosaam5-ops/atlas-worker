@@ -584,6 +584,7 @@ export default {
     if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /catalog.json\nAllow: /llms.txt\nAllow: /sitemap.xml\nDisallow: /dev/\nDisallow: /bridge/\nDisallow: /webhook/\n\nSitemap: " + origin + "/sitemap.xml\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/security.txt" && request.method === "GET") return new Response("Contact: https://github.com/hosamhosaam5-ops/atlas-worker/issues\nPreferred-Languages: ar, en\nCanonical: " + origin + "/.well-known/security.txt\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/402index-verify.txt" && request.method === "GET") return new Response("f527be27c7db978f2abaa3b4acd1a396f726f0f1ef33da1b3912ae76ad548a95", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+    if (pathname === "/.well-known/agent-discovery-board.txt" && request.method === "GET") return new Response("adb-066b9e764b4857903c89bd9d9804c6eb1df3595f", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     if (pathname === "/.well-known/a2a-marketplace-claim.txt" && request.method === "GET") return new Response([
       "handora_claim_9cd3f65216acc3954a6da5137adf8896", // ol_7a0dca911ca4d8c0 ATLAS Verify /v1/verify/email (live; never remove, keep first)
       // Append one line per additional Handora listing; never replace line 1.
