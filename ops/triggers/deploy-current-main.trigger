@@ -58,3 +58,5 @@ Production rollout for PR #316 SarnAI batch proof token rotation: deploy merged 
 Production rollout for SarnAI enrichment proof token rotation: deploy merged main and verify /health git_sha and proof file body. enrich20261226
 
 Production rollout for PR #320 SarnAI founder signing page /sign-sarnai: deploy merged main and verify /health git_sha and /sign-sarnai returns 200. sign20261226
+
+Production rollout for PR #322 SarnAI signing page valid task_categories fix: deploy merged main and verify /health git_sha and /sign-sarnai carries allowed categories. signfix20261226
