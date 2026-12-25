@@ -26,9 +26,12 @@ test('sign-sarnai items carry the three claimed listings with correct body hashe
     assert.equal(h, it.body_sha256, it.key);
   }
   // Cross-checked against Python canonicalization on 2026-12-26.
-  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, 'a33fbb83c293a8222091924d1ba9b3eca28fb610ef9226da7161dfec11981d44');
+  // Exact-phrase-first names for verify/enrichment (batch already #1).
+  assert.ok(SIGN_SARNAI_ITEMS[0].body.name.startsWith('Email Verification API by ATLAS'));
+  assert.ok(SIGN_SARNAI_ITEMS[2].body.name.startsWith('Company Enrichment API by ATLAS'));
+  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, '14cb830cb521ca1dac4fce1d99c235eaa3f5e2e4eec23a5c79ef46b04762669c');
   assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'd791b2544ba988b29c44ea39f286d78e470a7a0ab2d8785f9aebe3832689e906');
-  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '576c64242bfd8d0155c22e5d08cb2eea651a9d68a64f26dac983bd22cefc8f56');
+  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '4e457c6be079bfd58612ce4fe9495336b6fab2a833e138f912f1957f1b9f9774');
 });
 
 test('sign-sarnai patch bodies carry verification templates', () => {
