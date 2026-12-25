@@ -62,3 +62,5 @@ Production rollout for PR #320 SarnAI founder signing page /sign-sarnai: deploy 
 Production rollout for PR #322 SarnAI signing page valid task_categories fix: deploy merged main and verify /health git_sha and /sign-sarnai carries allowed categories. signfix20261226
 
 Production rollout for PR #324 SarnAI verification templates + full x402 terms in 402 body: deploy merged main and verify /health git_sha, /sign-sarnai carries output_schema templates, and POST /v1/verify/email without signature returns 402 body with accepts. templates20261226
+
+Production rollout for PR #326 SarnAI exact-phrase-first names on signing page: deploy merged main and verify /health git_sha and /sign-sarnai carries the new verify/enrichment names and body hashes. names20261226
