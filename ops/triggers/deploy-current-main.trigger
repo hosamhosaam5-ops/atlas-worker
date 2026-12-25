@@ -54,3 +54,5 @@ CEO cycle 64 x402 manifest deploy 2026-12-24: deploy merged main (public GET/HEA
 Founder-approved SarnAI proof deploy 2026-12-26: deploy merged main (PR #314 serve public agent-discovery-board proof token at /.well-known/agent-discovery-board.txt for ATLAS Verify email listing claim; read-only discovery, no pricing/payment/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and the proof file returns the exact token.
 
 Production rollout for PR #316 SarnAI batch proof token rotation: deploy merged main and verify /health git_sha and proof file body. batch20261226
+
+Production rollout for SarnAI enrichment proof token rotation: deploy merged main and verify /health git_sha and proof file body. enrich20261226
