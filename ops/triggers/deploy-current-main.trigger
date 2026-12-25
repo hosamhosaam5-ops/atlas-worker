@@ -56,3 +56,5 @@ Founder-approved SarnAI proof deploy 2026-12-26: deploy merged main (PR #314 ser
 Production rollout for PR #316 SarnAI batch proof token rotation: deploy merged main and verify /health git_sha and proof file body. batch20261226
 
 Production rollout for SarnAI enrichment proof token rotation: deploy merged main and verify /health git_sha and proof file body. enrich20261226
+
+Production rollout for PR #320 SarnAI founder signing page /sign-sarnai: deploy merged main and verify /health git_sha and /sign-sarnai returns 200. sign20261226
