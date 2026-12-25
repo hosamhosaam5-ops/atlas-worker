@@ -52,3 +52,5 @@ CEO settled-tags deploy 2026-12-24: deploy merged main (PR #311 catalog-valid x4
 CEO cycle 64 x402 manifest deploy 2026-12-24: deploy merged main (public GET/HEAD /.well-known/x402.json mirroring live paid x402 challenges for Agent Bazaar validation, read-only allowlist, sitemap and llms.txt links; legacy /.well-known/x402 unchanged; no pricing/payment/wallet/product/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and /.well-known/x402.json returns 200 with x402Version 2 and populated accepts[].
 
 Founder-approved SarnAI proof deploy 2026-12-26: deploy merged main (PR #314 serve public agent-discovery-board proof token at /.well-known/agent-discovery-board.txt for ATLAS Verify email listing claim; read-only discovery, no pricing/payment/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and the proof file returns the exact token.
+
+Production rollout for PR #316 SarnAI batch proof token rotation: deploy merged main and verify /health git_sha and proof file body. batch20261226
