@@ -2,7 +2,7 @@
 // no secrets: patch bodies and their sha256 are public listing text. Signing
 // happens in the founder's Phantom wallet via personal_sign; nothing is sent
 // anywhere by this page.
-export const SIGN_SARNAI_ITEMS = [
+const SIGN_SARNAI_ITEMS = [
  {
   "key": "verify-email",
   "label": "التحقق من الإيميل",

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { SIGN_SARNAI_HTML, SIGN_SARNAI_ITEMS } from '../src/core/sign-sarnai-page.js';
+import { SIGN_SARNAI_HTML } from '../src/core/sign-sarnai-page.js';
+const SIGN_SARNAI_ITEMS = JSON.parse(SIGN_SARNAI_HTML.match(/const ITEMS=(\[[\s\S]*?\]);\nconst \$/)[1]);
 import { needsAutonomySchema } from '../src/core/read-only-routes.js';
 
 // Canonical JSON exactly as SarnAI documents it (and as Python
