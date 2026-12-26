@@ -94,6 +94,8 @@ import { needsAutonomySchema } from './core/read-only-routes.js';
 import { SIGN_SARNAI_HTML } from './core/sign-sarnai-page.js';
 // @ts-ignore
 import { X402_MANIFEST_PATH, x402ManifestDocument } from './core/x402-manifest.js';
+// @ts-ignore
+import { corsPreflight, withPublicCors } from './core/cors.js';
 
 interface Env {
   DB: D1Database;
@@ -314,8 +316,7 @@ const mcpOAuth = new OAuthProvider({
   clientIdMetadataDocumentEnabled: false,
 });
 
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
     const pathname = new URL(request.url).pathname;
     // Initialize additive autonomy tables only for write/stateful routes.
@@ -1133,6 +1134,16 @@ export default {
       await recordCriticalOpsAlert(env as any, 'fetch_handler', code);
       return json({ ok: false, error: 'INTERNAL_ERROR' }, 500);
     }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // Browser-agent CORS (cycle 80): preflight for public paid/preview/
+    // discovery paths only; founder/OAuth routes are not on the allowlist
+    // in src/core/cors.js and keep same-origin behaviour.
+    const preflight = corsPreflight(request);
+    if (preflight) return preflight;
+    return withPublicCors(request, await handleFetch(request, env, ctx));
   },
 
   // Cron entry point. Schedules are declared in wrangler.toml. Engines are
