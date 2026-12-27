@@ -29,6 +29,7 @@ export const VERIFY_CANONICAL_PRICE_USDC = 0.002;
 export const VERIFY_OPERATIONS = Object.freeze([
   Object.freeze({
     id: 'verify_email',
+    openapi_get_summary: 'Email Verification API by ATLAS — verify one email address (0.002 USDC, x402 Base; DNS-level, no SMTP probe)',
     service_name: 'ATLAS Email Verify',
     tags: ['email-verification', 'verify-email', 'deliverability', 'mx-check', 'spf-dmarc'],
     path: '/v1/verify/email',
@@ -45,6 +46,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'verify_emails_batch',
+    openapi_get_summary: 'Batch Email Verification API by ATLAS — verify up to 100 emails (0.04 USDC, x402 Base; DNS-level, no SMTP probe)',
     service_name: 'ATLAS Batch Email Verify',
     tags: ['email-verification', 'batch-email-verification', 'deliverability', 'mx-check', 'lead-verification'],
     path: '/v1/verify/emails',
@@ -67,6 +69,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'verify_domain',
+    openapi_get_summary: 'Domain Verification API by ATLAS — MX/SPF/DMARC/RDAP mail-auth profile (0.002 USDC, x402 Base)',
     service_name: 'ATLAS Domain Verify',
     tags: ['domain-verification', 'dns', 'mx-check', 'spf-dmarc', 'rdap'],
     path: '/v1/verify/domain',
@@ -83,6 +86,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
   }),
   Object.freeze({
     id: 'enrich_company',
+    openapi_get_summary: 'Company Enrichment API by ATLAS — enrich company data by domain (0.008 USDC, x402 Base; public sources, unverified Wikidata block)',
     service_name: 'ATLAS Company Enrichment',
     tags: ['company-enrichment', 'lead-enrichment', 'company-research', 'domain-enrichment', 'firmographics'],
     path: '/v1/enrich/company',
@@ -306,7 +310,7 @@ export function verifyOpenApiPaths(origin, wallet) {
   for (const op of VERIFY_OPERATIONS) {
     paths[op.path] = {
       get: {
-        summary: 'Get the x402 payment challenge for ' + op.id + ' (' + op.price_usdc + ' USDC)',
+        summary: op.openapi_get_summary,
         operationId: 'atlas_' + op.id + '_challenge',
         'x-payment-info': verifyPaymentInfo(origin, op, wallet),
         responses: { 402: { description: 'Payment Required: accepts lists the exact amount' } },
