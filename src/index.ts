@@ -527,7 +527,7 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
           },
           "/x402/atlas_ai_data_qa_v1": {
             get: {
-              summary: "Get tiered x402 payment requirements (402 challenge). Optional ?tier=trial|agent|standard narrows accepts.",
+              summary: "CSV Data Quality API by ATLAS — pre-import QA audit, cleaned file and change log (trial 0.01 / agent 1 / standard 15 USDC, x402 Base). Optional ?tier=trial|agent|standard narrows accepts.",
               "x-payment-info": paymentInfo,
               parameters: [{ name: "tier", in: "query", required: false, schema: { type: "string", enum: ["trial", "agent", "standard"] } }],
               responses: { "402": { description: "Payment Required: accepts lists trial/agent/standard amounts" } }
