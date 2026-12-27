@@ -69,3 +69,4 @@ CEO cycle 80 browser-agent CORS deploy 2026-12-26: deploy merged main (CORS pref
 
 Deploy cycle 86: OpenAPI exact-phrase-first GET summaries (PR #329, main 2439601) for discovery catalogue listing names. No price/payment/wallet/product change.
 deploy sarnai domain claim proof 2026-12-28
+deploy sarnai dataqa claim proof 2026-12-28
