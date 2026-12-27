@@ -12,6 +12,6 @@ const readOnly = readFileSync(new URL('../src/core/read-only-routes.js', import.
 
 test('agent-discovery-board proof route serves the exact founder-supplied token', () => {
   assert.ok(indexTs.includes('pathname === "/.well-known/agent-discovery-board.txt"'));
-  assert.ok(indexTs.includes('"adb-02795f1267f61b23b079734dc8e51f11e63ace72"'));
+  assert.ok(indexTs.includes('"adb-b209f9f2ffc22f6c736d15d328f8344ce65a90c5"'));
   assert.ok(readOnly.includes("'/.well-known/agent-discovery-board.txt'"));
 });
