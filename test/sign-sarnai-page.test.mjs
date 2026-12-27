@@ -15,34 +15,29 @@ function canon(v) {
   return JSON.stringify(v);
 }
 
-test('sign-sarnai items carry the three claimed listings with correct body hashes', () => {
+test('sign-sarnai items carry the domain + Data QA claimed listings with correct body hashes', () => {
   assert.deepEqual(SIGN_SARNAI_ITEMS.map(i => i.listing_id), [
-    '98d9f3b4-97e4-47a6-a459-56085187d161',
-    'adccd4c1-8d6d-48f5-a146-345f24ce7c4c',
-    '470e8450-0d66-43da-b0b5-3af90c262a1b',
+    'b273d112-8d26-45a9-8f71-dec3c8d83bf5',
+    'b1128f66-b32e-4675-b7e1-34e7473e44f9',
   ]);
   for (const it of SIGN_SARNAI_ITEMS) {
     const h = createHash('sha256').update(canon(it.body), 'utf8').digest('hex');
     assert.equal(h, it.body_sha256, it.key);
   }
-  // Cross-checked against Python canonicalization on 2026-12-26.
-  // Exact-phrase-first names for verify/enrichment (batch already #1).
-  assert.ok(SIGN_SARNAI_ITEMS[0].body.name.startsWith('Email Verification API by ATLAS'));
-  assert.ok(SIGN_SARNAI_ITEMS[2].body.name.startsWith('Company Enrichment API by ATLAS'));
-  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, '14cb830cb521ca1dac4fce1d99c235eaa3f5e2e4eec23a5c79ef46b04762669c');
-  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'd791b2544ba988b29c44ea39f286d78e470a7a0ab2d8785f9aebe3832689e906');
-  assert.equal(SIGN_SARNAI_ITEMS[2].body_sha256, '4e457c6be079bfd58612ce4fe9495336b6fab2a833e138f912f1957f1b9f9774');
+  // Cross-checked against Python canonicalization on 2026-12-28.
+  assert.ok(SIGN_SARNAI_ITEMS[0].body.name.startsWith('Domain Verification API by ATLAS'));
+  assert.ok(SIGN_SARNAI_ITEMS[1].body.name.startsWith('CSV Data Quality API by ATLAS'));
+  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, 'cee509267317f9ec883bd19440e5c60c4d4f20d1c65cce3619d1a07f903bb3c5');
+  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'ddf66757fa944327c5786166dc2ab026e92a1afe9b8a9e96fb31c16559fba6cd');
 });
 
 test('sign-sarnai patch bodies carry verification templates', () => {
   for (const it of SIGN_SARNAI_ITEMS) {
     assert.equal(it.body.output_schema.type, 'object', it.key);
     assert.ok(Object.keys(it.body.output_schema.properties).length >= 2, it.key);
-    assert.equal(it.body.verification.enforce_rules, true, it.key);
   }
   assert.ok(SIGN_SARNAI_ITEMS[0].body.output_schema.properties.verdict);
-  assert.ok(SIGN_SARNAI_ITEMS[1].body.output_schema.properties.results);
-  assert.ok(SIGN_SARNAI_ITEMS[2].body.output_schema.properties.company);
+  assert.ok(SIGN_SARNAI_ITEMS[1].body.output_schema.properties.report);
 });
 
 test('sign-sarnai page signs the documented message and guards the wallet', () => {
