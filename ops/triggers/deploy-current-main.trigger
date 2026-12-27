@@ -66,3 +66,5 @@ Production rollout for PR #324 SarnAI verification templates + full x402 terms i
 Production rollout for PR #326 SarnAI exact-phrase-first names on signing page: deploy merged main and verify /health git_sha and /sign-sarnai carries the new verify/enrichment names and body hashes. names20261226
 
 CEO cycle 80 browser-agent CORS deploy 2026-12-26: deploy merged main (CORS preflight + exposed PAYMENT-REQUIRED/PAYMENT-RESPONSE headers on public paid/preview/discovery API paths only, so browser agents can pay; founder/OAuth routes unchanged; no pricing/payment/wallet/product/data change) after full test suite; verify /health git_sha equals GITHUB_SHA and OPTIONS /v1/verify/email returns CORS headers.
+
+Deploy cycle 86: OpenAPI exact-phrase-first GET summaries (PR #329, main 2439601) for discovery catalogue listing names. No price/payment/wallet/product change.
