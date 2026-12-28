@@ -282,8 +282,8 @@ The preview is free and your data is not stored — it is processed in memory an
 </script>
 
 <h2>للوكلاء / For AI agents (MCP)</h2>
-<p>خادم MCP عام للقراءة فقط (8 أدوات: الكتالوج، معاينات مجانية، وتعليمات دفع x402) — بدون تسجيل أو مفاتيح. التثبيت في Claude Code:</p>
-<div dir="ltr"><p>Public read-only MCP server (8 tools: catalog, free previews, x402 payment instructions) — no signup, no keys. Install in Claude Code:</p>
+<p>خادم MCP عام للقراءة فقط (9 أدوات: الكتالوج، معاينات مجانية، وتعليمات دفع x402) — بدون تسجيل أو مفاتيح. التثبيت في Claude Code:</p>
+<div dir="ltr"><p>Public read-only MCP server (9 tools: catalog, free previews, x402 payment instructions) — no signup, no keys. Install in Claude Code:</p>
 <pre style="white-space:pre-wrap;word-break:break-word;background:#f4f4f4;border:1px solid #ddd;border-radius:8px;padding:1rem">claude mcp add --transport http atlas '${escapeHtml(origin || '')}/mcp/public'</pre></div>
 <p><a href="/support">الدعم وسياسة الاسترداد / Support &amp; refund policy</a></p>
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·

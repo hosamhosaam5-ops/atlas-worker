@@ -123,6 +123,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
           type: 'array', minItems: 1, maxItems: 100,
           items: {
             type: 'object', required: ['email'], additionalProperties: false,
+            description: 'One lead: email required, name and company_name optional.',
             properties: {
               email: { type: 'string', maxLength: 254, description: 'Lead email address (only required field).' },
               name: { type: 'string', maxLength: 200, description: 'Optional lead name, carried into the qualified CSV.' },

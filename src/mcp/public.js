@@ -26,6 +26,7 @@ import {
   validateVerifyInput, verifyEmailsBatch, verifyDomain,
   truncateEmailResult, truncateDomainProfile, VERIFY_LIMITS,
 } from '../verify/engine.js';
+import { validateLeadsInput, qualifyLeads } from '../verify/leads.js';
 
 export const PUBLIC_MCP_PATH = '/mcp/public';
 export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
@@ -72,12 +73,13 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_verify_preview',
     title: 'Free email/domain verification preview',
-    description: 'Free ATLAS Verify preview: up to 10 emails or 1 domain, truncated evidence (verdict/score/reasons), nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, or up to 10 leads (verdict/segment/score, no company enrichment), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
         emails: { type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string', maxLength: 254, description: 'One email address to verify.' }, description: 'Up to 10 email addresses to verify in the free preview. Provide either emails or domain, not both.' },
         domain: { type: 'string', maxLength: 253, description: 'One domain name (e.g. acme.com) for a free mail-auth profile preview. Provide either domain or emails, not both.' },
+        leads: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['email'], additionalProperties: false, description: 'One lead: email required, name and company_name optional.', properties: { email: { type: 'string', maxLength: 254, description: 'Lead email address.' }, name: { type: 'string', maxLength: 200, description: 'Optional lead name.' }, company_name: { type: 'string', maxLength: 200, description: 'Optional company name.' } } }, description: 'Up to 10 leads for a free qualification preview (verdict/segment/score only; the paid qualify_leads operation adds company enrichment and the ready-to-import CSV). Provide exactly one of emails, domain, or leads.' },
       },
     },
     annotations: readOnly(true),
@@ -206,11 +208,23 @@ async function callPublicTool(name, args, ctx) {
     };
   }
   if (name === 'atlas_verify_preview') {
+    if (args && typeof args === 'object' && args.leads !== undefined) {
+      const leadValidation = validateLeadsInput(args, { preview: true });
+      if (!leadValidation.ok) return { ok: false, ...leadValidation, charged: false };
+      const qualified = await qualifyLeads(fetchFn, leadValidation.input.leads, { enrich: false });
+      return {
+        ok: true, preview: true, stored: false,
+        outcome: qualified.outcome, summary: qualified.summary,
+        segments: qualified.segments, leads: qualified.leads,
+        paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
+        note: 'Free lead preview: verdict/segment/score only. The paid atlas_qualify_leads operation (0.99 USDC, up to 100 leads) adds public company enrichment per domain and the ready-to-import CSV.',
+      };
+    }
     const validation = validateVerifyInput('preview', args ?? {});
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     const paidHint = {
       paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
-      note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence (enrich_company adds a source-attributed unverified Wikidata block); see the atlas_verify_* / atlas_enrich_company tools for x402 instructions.',
+      note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence (enrich_company adds a source-attributed unverified Wikidata block); see the atlas_verify_* / atlas_enrich_company / atlas_qualify_leads tools for x402 instructions.',
     };
     if (validation.input.emails) {
       const { results, summary } = await verifyEmailsBatch(fetchFn, validation.input.emails);
@@ -229,7 +243,9 @@ async function callPublicTool(name, args, ctx) {
   }
   const verifyOp = name.startsWith('atlas_') ? verifyOperationById(name.slice('atlas_'.length)) : null;
   if (verifyOp) {
-    const validation = validateVerifyInput(verifyOp.id, args ?? {});
+    const validation = verifyOp.id === 'qualify_leads'
+      ? validateLeadsInput(args ?? {})
+      : validateVerifyInput(verifyOp.id, args ?? {});
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     return verifyMcpPaymentInstructions(origin, verifyOp, { active: verifyActive, wallet });
   }
