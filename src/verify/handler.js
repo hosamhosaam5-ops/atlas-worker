@@ -32,6 +32,7 @@ import {
   validateVerifyInput, verifyEmail, verifyEmailsBatch, verifyDomain,
   enrichCompany, truncateEmailResult, truncateDomainProfile,
 } from './engine.js';
+import { validateLeadsInput, qualifyLeads } from './leads.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -75,7 +76,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]} or {"domain":"acme.com"} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, or {"leads":[{"email":"a@b.com"}, ...up to 10]} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -84,13 +85,26 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   }
   const { body, errorResponse } = await readJsonBody(request);
   if (errorResponse) return errorResponse;
+  const paidHintOps = VERIFY_OPERATIONS.map((op) => ({
+    id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path,
+  }));
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.leads !== undefined) {
+    const leadValidation = validateLeadsInput(body, { preview: true });
+    if (!leadValidation.ok) return json({ ok: false, ...leadValidation, charged: false }, 400);
+    const qualified = await qualifyLeads(fetchFn, leadValidation.input.leads, { enrich: false });
+    return json({
+      ok: true, preview: true, stored: false,
+      outcome: qualified.outcome, summary: qualified.summary,
+      segments: qualified.segments, leads: qualified.leads,
+      paid_operations: paidHintOps,
+      note: 'Free lead preview: verdict/segment/score only. The paid qualify_leads operation (0.99 USDC, up to 100 leads) adds public company enrichment per domain and the ready-to-import CSV.',
+    });
+  }
   const validation = validateVerifyInput('preview', body);
   if (!validation.ok) return json({ ok: false, ...validation, charged: false }, 400);
 
   const paidHint = {
-    paid_operations: VERIFY_OPERATIONS.map((op) => ({
-      id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path,
-    })),
+    paid_operations: paidHintOps,
     note: 'Preview evidence is truncated (verdict/score/reasons). Paid operations return full MX/SPF/DMARC/RDAP/homepage evidence.',
   };
   if (validation.input.emails) {
@@ -115,6 +129,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'verify_emails_batch') return verifyEmailsBatch(fetchFn, input.emails);
   if (operation.id === 'verify_domain') return verifyDomain(fetchFn, input.domain);
   if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain, { companyName: input.company_name });
+  if (operation.id === 'qualify_leads') return qualifyLeads(fetchFn, input.leads, { enrich: true });
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -123,6 +138,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'verify_emails_batch') return { operation: operation.id, ...result.summary };
   if (operation.id === 'verify_email') return { operation: operation.id, verdict: result.verdict };
   if (operation.id === 'verify_domain') return { operation: operation.id, mail_readiness: result.mail_readiness };
+  if (operation.id === 'qualify_leads') return { operation: operation.id, ...result.summary };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -231,7 +247,9 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   // Input validation BEFORE settlement: malformed input is never charged.
   const { body, errorResponse } = await readJsonBody(request);
   if (errorResponse) return errorResponse;
-  const validation = validateVerifyInput(operation.id, body);
+  const validation = operation.id === 'qualify_leads'
+    ? validateLeadsInput(body)
+    : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
   }

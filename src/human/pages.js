@@ -170,6 +170,49 @@ and a change log — delivered immediately in the API/A2A response. Email delive
   <tbody>${verifyRows()}</tbody>
 </table>
 
+
+<h2>باقة تأهيل قائمة العملاء — نتيجة جاهزة / Lead-list qualification package — ready-made outcome</h2>
+<p>بدل شراء أدوات منفصلة: أرسل قائمة حتى 100 عميل محتمل (البريد فقط مطلوب، والاسم واسم الشركة اختياريان)
+واستلم النتيجة الجاهزة فوراً في الرد — كل عميل مُتحقق منه، المكررات مكشوفة، القائمة مصنّفة
+<strong>ready / review / suppress</strong> (جاهز / مراجعة / استبعاد)، ملف الشركة العام مرفق لكل نطاق (حتى 20 نطاقاً)،
+وملف <strong>CSV جاهز للاستيراد</strong>. السعر <strong>0.99 USDC</strong> للقائمة كاملة عبر x402 على Base، بدون تسجيل.
+حدود صريحة: لا فحص SMTP، وقبول البريد يعني مخاطر منخفضة ملحوظة لا ضمان تسليم، وبيانات الشركة من مصادر عامة
+بإسناد مصدرها أو فارغة بصدق، وبيانات Wikidata غير موثّقة. لا تُحفظ قائمتك.</p>
+<div dir="ltr"><p>Instead of buying separate tools: send a list of up to 100 leads (only email required;
+name and company name optional) and receive the finished outcome immediately in the response — every lead
+verified, duplicates flagged, the list segmented <strong>ready / review / suppress</strong>, the public company
+profile attached per domain (up to 20 domains), and a <strong>ready-to-import CSV</strong>.
+<strong>0.99 USDC</strong> per list via x402 on Base, no signup. Honest limits: no SMTP probe; accept means low
+observed risk, not guaranteed delivery; company fields are public-source with provenance or honest nulls;
+the Wikidata block is unverified. Your list is not stored.
+Endpoint: <code>POST /v1/leads/qualify</code> with <code>{"leads":[{"email":"jane@acme.com","name":"Jane","company_name":"Acme"}]}</code>.</p></div>
+<p>جرّب مجاناً أولاً: الصق حتى 10 عناوين بريد (واحد في كل سطر) لترى تصنيف كل عميل قبل الدفع. المعاينة مجانية ولا تُحفظ العناوين، وبدون إثراء شركات أو ملف CSV.</p>
+<div dir="ltr"><p>Try it free first: paste up to 10 email addresses (one per line) to see each lead's segment before paying. Free, addresses are not stored, no company enrichment or CSV in the preview.</p></div>
+<label for="leads-emails">Leads</label>
+<textarea id="leads-emails" dir="ltr" rows="5" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="jane@acme.com&#10;info@acme.com"></textarea>
+<p><button id="leads-run" type="button">معاينة تأهيل مجانية / Run free lead preview</button></p>
+<pre id="leads-result" dir="ltr" style="white-space:pre-wrap;word-break:break-word;background:#f4f4f4;border:1px solid #ddd;border-radius:8px;padding:1rem;display:none"></pre>
+<script>
+(function () {
+  var btn = document.getElementById('leads-run');
+  var box = document.getElementById('leads-emails');
+  var out = document.getElementById('leads-result');
+  btn.addEventListener('click', function () {
+    var leads = box.value.split(/\\s+/).filter(Boolean).slice(0, 10).map(function (email) { return { email: email }; });
+    out.style.display = 'block';
+    if (!leads.length) { out.textContent = 'Enter at least one email address.'; return; }
+    out.textContent = '...';
+    fetch('/v1/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ leads: leads })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      out.textContent = JSON.stringify(data, null, 2);
+    }).catch(function () { out.textContent = 'Lead preview request failed. Please retry.'; });
+  });
+})();
+</script>
+
 <h2>كيف يعمل / How it works</h2>
 <ol>
   <li>اختر الباقة المناسبة لعدد صفوف ملفك. <span dir="ltr">Pick the tier that covers your row count.</span></li>

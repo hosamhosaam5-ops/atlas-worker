@@ -104,6 +104,36 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'qualify_leads',
+    openapi_get_summary: 'Lead List Qualification API by ATLAS — qualified, enriched, segmented lead list with ready-to-import CSV, up to 100 leads (0.99 USDC, x402 Base)',
+    service_name: 'ATLAS Lead Qualification',
+    tags: ['lead-qualification', 'lead-list-cleaning', 'email-list-cleaning', 'lead-enrichment', 'list-segmentation'],
+    path: '/v1/leads/qualify',
+    method: 'POST',
+    price_usdc: 0.99,
+    price_source: 'X402_QUALIFY_LEADS',
+    paid: true,
+    summary: 'Packaged outcome for humans and agents: up to 100 leads verified, deduplicated, segmented ready/review/suppress, enriched with the public company profile per domain (up to 20 domains), returned as structured rows plus a ready-to-import CSV. No SMTP probe; accept = low observed risk, not guaranteed delivery',
+    request_example: { leads: [{ email: 'jane@acme.com', name: 'Jane', company_name: 'Acme' }, { email: 'info@acme.com' }] },
+    input_schema: {
+      type: 'object', required: ['leads'], additionalProperties: false,
+      properties: {
+        leads: {
+          type: 'array', minItems: 1, maxItems: 100,
+          items: {
+            type: 'object', required: ['email'], additionalProperties: false,
+            properties: {
+              email: { type: 'string', maxLength: 254, description: 'Lead email address (only required field).' },
+              name: { type: 'string', maxLength: 200, description: 'Optional lead name, carried into the qualified CSV.' },
+              company_name: { type: 'string', maxLength: 200, description: 'Optional company name for the source-attributed unverified Wikidata exact-label lookup.' },
+            },
+          },
+          description: 'Up to 100 leads. A bare email string is also accepted per item. Invalid addresses inside the list are verdicts (suppress segment), not errors.',
+        },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -112,7 +142,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails or 1 domain, truncated evidence (verdict/score/reasons), nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, or up to 10 leads (verdict/segment/score, no enrichment), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -272,6 +302,7 @@ export function verifyAgentSkill(origin) {
       'Preview-verify these 5 emails free and show verdicts.',
       'Batch-verify 100 emails via x402 (0.04 USDC) and return accept/review/reject counts.',
       'Enrich acme.com: public company profile with provenance plus unverified Wikidata block (0.008 USDC).',
+      'Qualify this 80-lead list: verify, dedupe, segment ready/review/suppress, enrich companies, return the ready-to-import CSV (0.99 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -294,6 +325,7 @@ export function verifyOpenApiPaths(origin, wallet) {
               properties: {
                 emails: { type: 'array', maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string' } },
                 domain: { type: 'string' },
+                leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
             example: VERIFY_PREVIEW.request_example,
