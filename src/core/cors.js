@@ -19,6 +19,7 @@ export const PUBLIC_CORS_PATHS = new Set([
   '/v1/verify/emails',
   '/v1/verify/domain',
   '/v1/enrich/company',
+  '/v1/leads/qualify',
   '/x402/atlas_ai_data_qa_v1',
   // Free previews
   '/preview',
