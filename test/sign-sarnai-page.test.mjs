@@ -15,34 +15,24 @@ function canon(v) {
   return JSON.stringify(v);
 }
 
-test('sign-sarnai items carry the domain + Data QA claimed listings with correct body hashes', () => {
+test('sign-sarnai carries the qualify_leads listing with correct body hash', () => {
   assert.deepEqual(SIGN_SARNAI_ITEMS.map(i => i.listing_id), [
-    'b273d112-8d26-45a9-8f71-dec3c8d83bf5',
-    'b1128f66-b32e-4675-b7e1-34e7473e44f9',
+    '4790d781-ff9e-4ed8-bb9c-3b325306edef',
   ]);
   for (const it of SIGN_SARNAI_ITEMS) {
     const h = createHash('sha256').update(canon(it.body), 'utf8').digest('hex');
     assert.equal(h, it.body_sha256, it.key);
   }
-  // Cross-checked against Python canonicalization on 2026-12-28.
-  assert.ok(SIGN_SARNAI_ITEMS[0].body.name.startsWith('Domain Verification API by ATLAS'));
-  assert.ok(SIGN_SARNAI_ITEMS[1].body.name.startsWith('CSV Data Quality API by ATLAS'));
-  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, 'cee509267317f9ec883bd19440e5c60c4d4f20d1c65cce3619d1a07f903bb3c5');
-  assert.equal(SIGN_SARNAI_ITEMS[1].body_sha256, 'ddf66757fa944327c5786166dc2ab026e92a1afe9b8a9e96fb31c16559fba6cd');
+  assert.ok(SIGN_SARNAI_ITEMS[0].body.name.startsWith('Lead List Qualification API by ATLAS'));
+  assert.equal(SIGN_SARNAI_ITEMS[0].body.pricing_amount, '0.99 USDC per call');
+  assert.equal(SIGN_SARNAI_ITEMS[0].body.connections[0].details.method, 'POST');
+  assert.equal(SIGN_SARNAI_ITEMS[0].body_sha256, 'f4d067a932f7db88b1cb25a65d612a0ee4daf13d2812312a1d9f6f4b69565278');
 });
 
-test('sign-sarnai patch bodies carry verification templates', () => {
-  for (const it of SIGN_SARNAI_ITEMS) {
-    assert.equal(it.body.output_schema.type, 'object', it.key);
-    assert.ok(Object.keys(it.body.output_schema.properties).length >= 2, it.key);
-  }
-  assert.ok(SIGN_SARNAI_ITEMS[0].body.output_schema.properties.verdict);
-  assert.ok(SIGN_SARNAI_ITEMS[1].body.output_schema.properties.report);
-});
-
-test('sign-sarnai page signs the documented message and guards the wallet', () => {
+test('sign-sarnai page includes the claim step and guards the wallet', () => {
   for (const needle of ['Agent Discovery Board', 'action: update-listing', 'body_sha256: ',
-    'personal_sign', 'eth_requestAccounts', "endsWith('e8fb')", '300 ثانية', 'توقيع رسالة فقط'])
+    'personal_sign', 'eth_requestAccounts', "endsWith('e8fb')", '300 ثانية', 'توقيع رسالة فقط',
+    '/ownership?claimant=0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb', 'file_content'])
     assert.ok(SIGN_SARNAI_HTML.includes(needle), needle);
   assert.ok(!/private[_ ]?key|seed phrase/i.test(SIGN_SARNAI_HTML));
 });
