@@ -71,3 +71,5 @@ Deploy cycle 86: OpenAPI exact-phrase-first GET summaries (PR #329, main 2439601
 deploy sarnai domain claim proof 2026-12-28
 deploy sarnai dataqa claim proof 2026-12-28
 deploy sarnai signing page domain+dataqa edits 2026-12-28
+
+CEO cycle 92 lead-qualification deploy 2026-12-28: deploy merged main (PR #337 qualify_leads packaged outcome 0.99 USDC/100 leads + free leads preview + offer section + MCP atlas_qualify_leads) after full test suite; verify /health git_sha equals GITHUB_SHA and GET /v1/leads/qualify returns 402 challenge at 990000 base units. No migration, no wallet/pricing change to existing operations, inputs not stored.
