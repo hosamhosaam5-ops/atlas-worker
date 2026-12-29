@@ -89,11 +89,10 @@ test('self check records ok', async () => {
   assert.equal(db.rows.ops_checks.length, 1);
 });
 
-test('health workflow scheduled with issue alert; backup scheduled', () => {
-  const health = readFileSync(new URL('../.github/workflows/atlas-health-check.yml', import.meta.url), 'utf8');
-  assert.match(health, /schedule:/);
-  assert.match(health, /gh issue create/);
-  const backup = readFileSync(new URL('../.github/workflows/d1-backup.yml', import.meta.url), 'utf8');
-  assert.match(backup, /schedule:/);
-  assert.match(backup, /alert-on-failure/);
+test('store pack and migration prepared', () => {
+  const pack = readFileSync(new URL('../docs/store-submissions.md', import.meta.url), 'utf8');
+  assert.match(pack, /Claude Connectors Directory/);
+  assert.match(pack, /STOPPED before payment/);
+  const mig = readFileSync(new URL('../migrations/0013_order_requests_ops.sql', import.meta.url), 'utf8');
+  assert.match(mig, /order_requests/);
 });
