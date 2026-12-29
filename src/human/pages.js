@@ -10,8 +10,8 @@
 import { OFFICIAL_OFFER, OFFER_TIERS, publicOfferSummary, tierById, tierForRows } from '../core/offer.js';
 import { VERIFY_OPERATIONS, VERIFY_PREVIEW } from '../verify/catalog.js';
 
-// Founder-approved public support contact (2026-12-29): ATLAS team mailbox.
-export const SUPPORT_EMAIL = 'muse-arnob@muse.ai';
+// Founder-approved public support contact (2026-12-29): dedicated ATLAS support mailbox.
+export const SUPPORT_EMAIL = 'atlas.data.support@gmail.com';
 
 function escapeHtml(value) {
   return String(value ?? '')
