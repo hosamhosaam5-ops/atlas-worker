@@ -21,7 +21,7 @@ was paid for, and each store stops at its paid/identity gate below.
   or honest nulls; the Wikidata block is unverified. Preview inputs are not stored.
 - MCP server (remote, no auth for public tools): https://atlas-worker.hosamhosaam5.workers.dev/mcp/public
 - Website / offer: https://atlas-worker.hosamhosaam5.workers.dev/offer
-- Support: https://atlas-worker.hosamhosaam5.workers.dev/support — muse-arnob@muse.ai
+- Support: https://atlas-worker.hosamhosaam5.workers.dev/support — atlas.data.support@gmail.com
 - Privacy: https://atlas-worker.hosamhosaam5.workers.dev/privacy
 - Terms: https://atlas-worker.hosamhosaam5.workers.dev/terms
 - Docs: https://atlas-worker.hosamhosaam5.workers.dev/llms.txt
@@ -57,7 +57,7 @@ Negative:
 ## Email-gated directories now unblocked by the approved support email
 
 Previously skipped only for mandatory contact email; submit with
-muse-arnob@muse.ai and the materials above (browser forms):
+atlas.data.support@gmail.com and the materials above (browser forms):
 mcpservers.org, MCP Collection, Launch MCP, MCP Server Hub,
 agent-tools.cloud (qualify_leads), Glama claim.
 Still skipped: x402-list ($1 fee for workers.dev hosts), cursor.directory
