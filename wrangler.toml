@@ -55,6 +55,11 @@ FOUNDER_OAUTH_SUB = "d11ad887-43fa-51fb-95f2-dee77ccdd3e2"
 ATLAS_WALLET_ADDRESS = "0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb"
 # PayAI facilitator: Bazaar catalog seeded by settled.tools; starts on free credits, no API key.
 X402_FACILITATOR_URL = "https://facilitator.payai.network"
+# Public identifiers (founder order 2026-12-29): Cloudflare Web Analytics
+# site token + Turnstile sitekey are public by design. TURNSTILE_SECRET is
+# a Worker secret, never in this file.
+CF_WEB_ANALYTICS_TOKEN = "09eadd8f6c8f4ce891218886ba19232f"
+TURNSTILE_SITEKEY = "0x4AAAAAAHHh4ke-okOBoUrz"
 # ATLAS_GIT_SHA is injected from GITHUB_SHA by deployment workflows; do not pin it here.
 
 # Secrets (founder enters via `wrangler secret put`, never in this file):

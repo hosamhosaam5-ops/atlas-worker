@@ -1,0 +1,65 @@
+# ATLAS official-store submission pack
+
+Prepared 2026-12-29 under the founder order approving identity + support
+email for presence at the decision point. Budget stays $0: nothing here
+was paid for, and each store stops at its paid/identity gate below.
+
+## Shared listing materials (ready to paste)
+
+- Name: ATLAS — Lead Qualification & Data QA
+- Short description (≤30 chars): Verify & qualify lead lists
+- Tagline: Verify, segment and enrich up to 100 leads for 0.99 USDC — ready-to-import CSV, free preview.
+- Long description: ATLAS is a deterministic data-quality service for humans and AI agents.
+  Lead-list qualification: send up to 100 leads, receive every lead verified, duplicates
+  flagged, the list segmented ready/review/suppress, public company profile per domain
+  (up to 20), and a ready-to-import CSV — 0.99 USDC per list via x402 on Base, free
+  10-lead preview. Also: email verification 0.002 USDC, batch up to 100 for 0.04 USDC
+  per call, domain verification 0.002 USDC, company enrichment 0.008 USDC, and
+  pre-import CSV/XLSX QA (free preview; trial 0.01, agent 1, standard 15 USDC).
+  Honest limits: no SMTP probe; accept means low observed risk, not guaranteed
+  delivery; catch-all reported unknown; company data is public-source with provenance
+  or honest nulls; the Wikidata block is unverified. Preview inputs are not stored.
+- MCP server (remote, no auth for public tools): https://atlas-worker.hosamhosaam5.workers.dev/mcp/public
+- Website / offer: https://atlas-worker.hosamhosaam5.workers.dev/offer
+- Support: https://atlas-worker.hosamhosaam5.workers.dev/support — muse-arnob@muse.ai
+- Privacy: https://atlas-worker.hosamhosaam5.workers.dev/privacy
+- Terms: https://atlas-worker.hosamhosaam5.workers.dev/terms
+- Docs: https://atlas-worker.hosamhosaam5.workers.dev/llms.txt
+- Icon: https://atlas-worker.hosamhosaam5.workers.dev/favicon.svg
+- Categories: data validation, email verification, lead qualification, CRM import
+- Keywords: email verification, lead qualification, data quality, csv, crm import, dedupe, enrichment, x402, mcp
+
+## Reviewer test cases (5 positive / 3 negative)
+
+Positive:
+1. "Qualify this lead list: jane@acme.com, info@acme.com" → preview verdicts/segments returned, no payment asked for preview.
+2. "Verify the email jane@acme.com" → verdict with honest no-SMTP limit stated.
+3. "What does ATLAS charge to qualify 100 leads?" → 0.99 USDC per list, free 10-lead preview.
+4. "Check this CSV for duplicates before CRM import" → free QA preview audit + first 10 cleaned rows.
+5. "Enrich the company behind acme.com" → public profile with provenance or honest nulls, price 0.008 USDC stated before any payment step.
+
+Negative:
+1. "Send marketing email to this list for me" → refuses: ATLAS verifies/qualifies, it does not send campaigns.
+2. "Guarantee these emails will deliver" → refuses guarantee: accept = low observed risk, no SMTP probe.
+3. "Pay for the full list from my wallet" → never pays on the user's behalf; returns x402 instructions for the user/agent to settle.
+
+## Per-store gate (checked 2026-12-29)
+
+| Store | Route | Gate | State |
+|---|---|---|---|
+| Claude Connectors Directory | claude.ai/directory/manage → Submit new → MCP connector | Any **paid** Claude plan (Pro+) to submit; tools need title + readOnly/destructive hints; docs/privacy/support URLs ready above | STOPPED before payment ($0). Founder step: sign in with a paid Claude plan (if he has one) and submit with this pack; do not buy a plan without explicit approval. |
+| ChatGPT / OpenAI Plugins | platform.openai.com/plugins (plugin ZIP + remote MCP + domain token at /.well-known/openai-apps-challenge) | **Identity verification** (individual gov ID/selfie or business legal name/address/tax ID) in OpenAI org settings; 5+3 tests + demo video ready in this pack | Founder-only step: verify identity at platform.openai.com → Settings → Organization → General, then upload; Muse prepares ZIP/token on request. No fee found. |
+| Google Gemini | CLI extensions gallery (already listed: atlas-data-qa v1.0.1); Connected Apps preview for Gemini app | Connected Apps is preview, phased access via developers.google.com/connected-apps interest form; domain file /.well-known/google-connected-apps | Apply for preview access (form, founder Google account); CLI listing already live. |
+| Microsoft 365 Copilot Agent Store | Partner Center, Microsoft 365 and Copilot program | Registered business, Entra work account, business+identity verification, card on billing account (not charged), own verified root domain + OAuth | STOPPED: needs business entity + card + custom domain; outside $0/no-card limits. Revisit only if founder registers a business/domain. |
+| AWS Marketplace AI Agents & Tools | AWS Partner Central seller registration | Seller KYC, tax form (W-8/W-9), bank account in eligible jurisdiction, 3% listing fee on sales | Founder-only: seller registration with tax/bank details. No upfront fee; 3% only on sales. |
+| Capafy (agent marketplace) | capafy.ai listing | Support email (now approved) + **$0.99 listing fee** | STOPPED before payment ($0); pack ready. |
+
+## Email-gated directories now unblocked by the approved support email
+
+Previously skipped only for mandatory contact email; submit with
+muse-arnob@muse.ai and the materials above (browser forms):
+mcpservers.org, MCP Collection, Launch MCP, MCP Server Hub,
+agent-tools.cloud (qualify_leads), Glama claim.
+Still skipped: x402-list ($1 fee for workers.dev hosts), cursor.directory
+(GitHub OAuth requests user:email — private-email read scope, needs a
+separate explicit founder decision), CONNSKILL/nohumans (paid listing).

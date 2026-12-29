@@ -72,7 +72,11 @@ import { runRetention } from './crons/retention.js';
 // @ts-ignore
 import { OFFER_PRODUCT_ID, PAID_TIERS, STANDARD_TIER, publicOfferSummary, trialAlreadyUsed, claimTrial, releaseTrialClaim, attachTrialClaimOrder, paidTierByBaseUnits, tierById } from './core/offer.js';
 // @ts-ignore
-import { renderLandingPage, renderSupportPage, handleHumanCheckout, htmlResponse } from './human/pages.js';
+import { renderLandingPage, renderSupportPage, renderPrivacyPage, renderTermsPage, handleHumanCheckout, htmlResponse } from './human/pages.js';
+// @ts-ignore
+import { handleOrderRequest } from './human/order-request.js';
+// @ts-ignore
+import { runSelfCheck, logStructured } from './core/ops.js';
 // @ts-ignore
 import { handleFreePreview } from './human/preview.js';
 // @ts-ignore
@@ -139,6 +143,9 @@ interface Env {
   X402_FACILITATOR_URL?: string;
   FILES_R2?: R2Bucket;
   DEMAND_WINDOW_STARTED_AT?: string;
+  CF_WEB_ANALYTICS_TOKEN?: string;
+  TURNSTILE_SITEKEY?: string;
+  TURNSTILE_SECRET?: string;
 }
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -335,7 +342,7 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
         atlasOfferIsActive(env.DB, env, request.url),
         atlasVerifyIsActive(env.DB, env, request.url),
       ]);
-      return htmlResponse(renderLandingPage({ active, verifyActive, origin }));
+      return htmlResponse(renderLandingPage({ active, verifyActive, origin, analyticsToken: env.CF_WEB_ANALYTICS_TOKEN || '', turnstileSitekey: env.TURNSTILE_SITEKEY || '' }));
     }
     // Public MCP (2026-12-16): unauthenticated, stateless streamable HTTP
     // for Official MCP Registry discovery. Free/informational tools only
@@ -385,6 +392,20 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
     const verifyOperation = verifyOperationByPath(pathname);
     if (verifyOperation) {
       return handleVerifyPaid(request, env as any, verifyOperation, { origin });
+    }
+    if (pathname === "/privacy" && request.method === "GET") {
+      return htmlResponse(renderPrivacyPage({ analyticsToken: env.CF_WEB_ANALYTICS_TOKEN || '' }));
+    }
+    if (pathname === "/terms" && request.method === "GET") {
+      return htmlResponse(renderTermsPage({ analyticsToken: env.CF_WEB_ANALYTICS_TOKEN || '' }));
+    }
+    if (pathname === "/v1/order-request") {
+      if (request.method !== "POST") return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      const limited = rateLimit(request, { bucket: "order-request", limit: 5, windowMs: 60_000 });
+      if (limited) return limited;
+      const tooBig = contentLengthPreReject(request, BODY_LIMITS.smallJson);
+      if (tooBig) return tooBig;
+      return handleOrderRequest(request, env as any);
     }
     if (pathname === "/support" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
@@ -595,7 +616,7 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
     ].join("\n") + "\n", {headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
         if (pathname === "/sitemap.xml" && request.method === "GET") {
       const active = await atlasOfferIsActive(env.DB, env, request.url);
-      const urls = ["/", "/offer", "/support", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/mcp.json", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402.json", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
+      const urls = ["/", "/offer", "/support", "/privacy", "/terms", "/checkout", "/preview", "/v1/preview", "/demand/status", "/.well-known/mcp.json", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402.json", "/catalog.json", "/openapi.json", "/llms.txt", "/commerce.json", "/trust.json"];
       const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => "<url><loc>" + origin + u + "</loc></url>").join("") + "</urlset>\n";
       return new Response(body, {headers:{"content-type":"application/xml; charset=utf-8","cache-control":"no-store"}});
     }
@@ -1130,7 +1151,7 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
     return json({ ok: false, error: 'not found' }, 404);
     } catch (error: any) {
       const code = String(error?.code || error?.name || 'UNHANDLED_FETCH_EXCEPTION');
-      console.error('UNHANDLED_FETCH_EXCEPTION', code);
+      logStructured('error', 'atlas_unhandled_fetch_exception', { code, method: request.method, path: new URL(request.url).pathname });
       await recordCriticalOpsAlert(env as any, 'fetch_handler', code);
       return json({ ok: false, error: 'INTERNAL_ERROR' }, 500);
     }
@@ -1198,6 +1219,7 @@ export default {
         ['daily_report', '0 21 * * *', () => runDailyReport(env)],
         ['retention', '0 21 * * *', () => runRetention(env.DB, { env: env as any })],
         ['revenue_watch', '*/30 * * * *', () => runRevenueWatch(env)],
+        ['self_check', '*/30 * * * *', () => runSelfCheck(env.DB)],
         ['telegraph_monitor', '*/15 * * * *', () => runTelegraphMonitor(env)],
         ['growth_cycle', '*/15 * * * *', () => runGrowthCycle(env.DB, env.ATLAS_ORIGIN || 'https://atlas-worker.hosamhosaam5.workers.dev')],
       ] as const;
