@@ -10,6 +10,9 @@
 import { OFFICIAL_OFFER, OFFER_TIERS, publicOfferSummary, tierById, tierForRows } from '../core/offer.js';
 import { VERIFY_OPERATIONS, VERIFY_PREVIEW } from '../verify/catalog.js';
 
+// Founder-approved public support contact (2026-12-29): ATLAS team mailbox.
+export const SUPPORT_EMAIL = 'muse-arnob@muse.ai';
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -112,7 +115,8 @@ function landingHead({ active = false, verifyActive = active, origin = '' } = {}
 <script type="application/ld+json">${jsonLd}</script>`;
 }
 
-function pageShell(title, body, headExtra = '') {
+function pageShell(title, body, headExtra = '', analyticsToken = '') {
+  const beacon = analyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${JSON.stringify({token: analyticsToken})}'></script>` : '';
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -128,7 +132,7 @@ function pageShell(title, body, headExtra = '') {
   th,td{border:1px solid #ddd;padding:.5rem;text-align:start}
   [dir="ltr"]{text-align:left}
   a{color:#0b5cad}
-</style>
+</style>${beacon}
 </head>
 <body><main>
 ${body}
@@ -136,7 +140,7 @@ ${body}
 </html>`;
 }
 
-export function renderLandingPage({ active = false, verifyActive = active, origin = '' } = {}) {
+export function renderLandingPage({ active = false, verifyActive = active, origin = '', analyticsToken = '', turnstileSitekey = '' } = {}) {
   const statusBlock = active
     ? `<div class="active"><strong>العرض متاح الآن.</strong> ادفع بـ USDC عبر x402 واستلم تقرير التدقيق والملف النظيف وسجل التغييرات فوراً في رد الـ API.
        <div dir="ltr"><strong>The offer is live.</strong> Pay in USDC via x402 and receive the audit report, cleaned file, and change log immediately in the API response. Email delivery is not promised.</div></div>`
@@ -281,6 +285,60 @@ The preview is free and your data is not stored — it is processed in memory an
 })();
 </script>
 
+
+<h2>مثال قبل / بعد — بيانات توضيحية / Before / after — illustrative example</h2>
+<p>مثال توضيحي بأسماء وهمية يبيّن شكل النتيجة، مو بيانات عميل حقيقي ولا وعد بنتيجة مماثلة لقائمتك.</p>
+<div dir="ltr"><p>Illustrative example with fictional names showing the output shape — not real customer data and not a promise for your list.</p>
+<table><thead><tr><th>Before (raw list)</th><th>After (ATLAS outcome)</th></tr></thead><tbody>
+<tr><td>jane@acme.com<br>JANE@acme.com (duplicate)<br>info@dead-domain-xyz.example<br>not-an-email<br>omar@globex.example</td>
+<td>jane@acme.com — <strong>ready</strong> (low observed risk)<br>duplicate flagged — <strong>suppress</strong><br>domain does not resolve — <strong>suppress</strong><br>invalid syntax — <strong>suppress</strong><br>omar@globex.example — <strong>review</strong> (catch-all unknown)</td></tr>
+</tbody></table>
+<p>Result: a ready-to-import CSV with only the <strong>ready</strong> segment, plus the full segmented list. 0.99 USDC per list up to 100 leads; free 10-lead preview above.</p></div>
+
+<h2>حالة الخدمة المباشرة / Live service status</h2>
+<p id="live-status">جارٍ فحص الحالة… <span dir="ltr">Checking live status…</span></p>
+<script>
+fetch('/health').then(function(r){return r.json();}).then(function(d){
+  document.getElementById('live-status').textContent = d.ok ? 'الخدمة شغالة الآن (فحص مباشر). Live: service is up (checked just now).' : 'الخدمة غير متاحة حالياً. Service is currently unavailable.';
+}).catch(function(){ document.getElementById('live-status').textContent = 'تعذر فحص الحالة. Could not check status.'; });
+</script>
+
+<h2>اطلب أو اسأل — بلا محفظة / Request or ask — no wallet needed</h2>
+<p>ما عندك محفظة USDC أو بدك نتيجة جاهزة بتسليم بشري؟ ابعت طلبك وبنرد من بريد دعم أطلس. ما في دفع عبر هالنموذج.</p>
+<div dir="ltr"><p>No USDC wallet, or want the outcome delivered by a human? Send a request and we reply from the ATLAS support address. No payment is taken through this form.</p></div>
+<form id="order-form">
+<p><label>الاسم / Name <input name="name" maxlength="120" style="width:100%;box-sizing:border-box"></label></p>
+<p><label>البريد / Email * <input name="email" type="email" required maxlength="254" style="width:100%;box-sizing:border-box"></label></p>
+<p><label>الخدمة / Service <select name="service" style="width:100%;box-sizing:border-box">
+<option value="lead_qualification">Lead-list qualification (0.99 USDC / up to 100)</option>
+<option value="data_qa">Pre-import data QA</option>
+<option value="verify">Email/domain verification</option>
+<option value="enrichment">Company enrichment</option>
+<option value="other">Other</option></select></label></p>
+<p><label>رسالتك / Message <textarea name="message" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box"></textarea></label></p>
+<p style="display:none"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>
+${turnstileSitekey ? `<div class="cf-turnstile" data-sitekey="${escapeHtml(turnstileSitekey)}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ''}
+<p><button type="submit">إرسال الطلب / Send request</button></p>
+<p id="order-result"></p>
+</form>
+<script>
+document.getElementById('order-form').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var f = ev.target, out = document.getElementById('order-result');
+  var tokenEl = f.querySelector('[name="cf-turnstile-response"]');
+  out.textContent = '...';
+  fetch('/v1/order-request', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: f.name.value, email: f.email.value, service: f.service.value,
+      message: f.message.value, website: f.website.value,
+      turnstile_token: tokenEl ? tokenEl.value : '' }) })
+    .then(function (r) { return r.json(); }).then(function (d) {
+      out.textContent = d.ok ? ('تم الاستلام. رقم الطلب: ' + d.request_id + ' — Received, request id: ' + d.request_id)
+        : ('تعذر الإرسال: ' + (d.error || 'ERROR'));
+    }).catch(function () { out.textContent = 'تعذر الإرسال، حاول مجدداً. Send failed, please retry.'; });
+});
+</script>
+<p>الدعم / Support: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> · <a href="/privacy">الخصوصية / Privacy</a> · <a href="/terms">الشروط / Terms</a></p>
+
 <h2>للوكلاء / For AI agents (MCP)</h2>
 <p>خادم MCP عام للقراءة فقط (9 أدوات: الكتالوج، معاينات مجانية، وتعليمات دفع x402) — بدون تسجيل أو مفاتيح. التثبيت في Claude Code:</p>
 <div dir="ltr"><p>Public read-only MCP server (9 tools: catalog, free previews, x402 payment instructions) — no signup, no keys. Install in Claude Code:</p>
@@ -289,7 +347,7 @@ The preview is free and your data is not stored — it is processed in memory an
 <p dir="ltr">Machine-readable surfaces: <a href="/catalog.json">catalog.json</a> ·
 <a href="/.well-known/agent-card.json">agent-card.json</a> · <a href="/llms.txt">llms.txt</a> ·
 <a href="/demand/status">demand status</a></p>`;
-  return pageShell('ATLAS — Email Verification, Company Enrichment & Pre-Import Data QA (x402/MCP)', body, landingHead({ active, verifyActive, origin }));
+  return pageShell('ATLAS — Email Verification, Company Enrichment & Pre-Import Data QA (x402/MCP)', body, landingHead({ active, verifyActive, origin }), analyticsToken);
 }
 
 export function renderSupportPage({ active = false } = {}) {
@@ -305,11 +363,45 @@ ${active ? '' : `<div class="paused"><strong>العرض متوقف حالياً 
 <p>تُحذف ملفات العميل بعد <strong>7 أيام</strong> من التسليم. تُحفظ بيانات الطلب والدفع الوصفية لمدة <strong>12 شهراً</strong> ثم تُحذف.</p>
 <div dir="ltr"><p>Customer files are deleted <strong>7 days</strong> after delivery. Order/payment metadata is kept for <strong>12 months</strong>, then purged.</p></div>
 <h2>التواصل / Contact</h2>
-<p>للدعم، افتح قضية في مستودع المشروع مع رقم الطلب (بدون إرفاق ملفك أو بيانات حساسة):
+<p>للدعم راسلنا على <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> مع رقم الطلب، أو افتح قضية في مستودع المشروع (بدون إرفاق ملفك أو بيانات حساسة):
 <a href="https://github.com/hosamhosaam5-ops/atlas-worker/issues">github.com/hosamhosaam5-ops/atlas-worker/issues</a></p>
-<div dir="ltr"><p>For support, open an issue in the project repository with your order id (never attach your file or sensitive data).</p></div>
+<div dir="ltr"><p>For support, email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> with your order id, or open an issue in the project repository (never attach your file or sensitive data).</p></div>
 <p><a href="/offer">عودة إلى صفحة العرض / Back to the offer</a></p>`;
   return pageShell('ATLAS — Support & refunds', body);
+}
+
+
+export function renderPrivacyPage({ analyticsToken = '' } = {}) {
+  const body = `
+<h1>سياسة الخصوصية</h1>
+<div dir="ltr"><h2>Privacy policy</h2>
+<p>ATLAS processes the data you submit only to deliver the result you requested.</p>
+<ul>
+<li><strong>Free previews</strong> (CSV QA, Verify, lead qualification): processed in memory, not stored.</li>
+<li><strong>Paid orders</strong>: customer files are deleted 7 days after delivery; order/payment metadata is kept 12 months, then purged.</li>
+<li><strong>Order-request form</strong>: your name, email, chosen service and message are stored so we can reply; we do not sell or share them with third parties, and no email is sent automatically.</li>
+<li><strong>Analytics</strong>: privacy-first Cloudflare Web Analytics (no cookies, no fingerprinting) may measure page views on this site.</li>
+<li><strong>Payments</strong>: USDC on Base via x402; we never see or store card numbers or private keys.</li>
+<li><strong>Verification limits</strong>: no SMTP probe; accept means low observed risk, not guaranteed delivery.</li>
+</ul>
+<p>Contact: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> · <a href="/support">Support &amp; refunds</a> · <a href="/offer">Offer</a></p></div>`;
+  return pageShell('ATLAS — Privacy policy', body, '', analyticsToken);
+}
+
+export function renderTermsPage({ analyticsToken = '' } = {}) {
+  const body = `
+<h1>شروط الخدمة</h1>
+<div dir="ltr"><h2>Terms of service</h2>
+<ul>
+<li>ATLAS sells deterministic data QA, email/domain verification, company enrichment and lead-list qualification, priced per call/list in USDC on Base via x402 (see <a href="/offer">the offer page</a> for exact prices).</li>
+<li>Delivery is immediate in the API response plus order-status lookup. Email delivery is not promised.</li>
+<li>Honest limits: no SMTP probe; catch-all is reported unknown; accept means low observed risk, not guaranteed delivery; public-source company data is source-attributed or honest nulls, and the Wikidata block is unverified.</li>
+<li>Refunds: if delivery fails after payment settlement, review starts within 72 hours and is resolved within 7 days (see <a href="/support">support</a>).</li>
+<li>You must have the right to submit the data you send. Do not submit passwords, payment-card numbers, government IDs or other sensitive personal data.</li>
+<li>The service is provided as-is without a guarantee of fitness for a particular campaign or import.</li>
+</ul>
+<p>Contact: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p></div>`;
+  return pageShell('ATLAS — Terms of service', body, '', analyticsToken);
 }
 
 function jsonResponse(data, status) {
