@@ -79,3 +79,5 @@ CEO: deploy SarnAI qualify_leads claim proof token 2026-12-29 (PR #341)
 Founder order deploy 2026-12-29: deploy merged main (PR #343 store pack, stronger human offer, order-request form, privacy/terms, self-check) after full test suite; verify /health git_sha equals GITHUB_SHA and /offer shows order form + support email, /privacy and /terms return 200. No pricing/payment/wallet change; order_requests/ops tables created additively by handler/cron (migration 0013 mirrors them).
 
 Founder order deploy 2026-12-29: deploy merged main (PR #345 dedicated ATLAS support email atlas.data.support@gmail.com on /offer /support /privacy /terms + store pack) after full test suite; verify /health git_sha equals GITHUB_SHA and the four pages show atlas.data.support@gmail.com with no muse-arnob@muse.ai. No pricing/payment/wallet/data change.
+
+Production rollout for PR #347 AgentX signing card on /sign-sarnai: deploy merged main and verify /health git_sha and /sign-sarnai carries AgentX card. agentxsign20261230
