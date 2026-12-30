@@ -42,3 +42,12 @@ test('sign-sarnai route is wired read-only', () => {
   assert.ok(indexTs.includes('pathname === "/sign-sarnai"'));
   assert.equal(needsAutonomySchema('GET', '/sign-sarnai'), false);
 });
+
+test('sign page carries AgentX registration card with fresh timestamp', () => {
+  for (const needle of ['بطاقة AgentX', 'AgentX-Registration-v1', 'action: register',
+    'id: ', 'atlas-lead-qualification', 'priceUsdc: ', 'per_call',
+    '0x8c2afa56fc7474c9902f7bbf43eabe642c06e8fb', 'e2ePublicKey: ',
+    'timestamp: ', '10 دقائق', 'agentxSign', 'agentxOut',
+    'Math.floor(Date.now()/1000)'])
+    assert.ok(SIGN_SARNAI_HTML.includes(needle), needle);
+});
