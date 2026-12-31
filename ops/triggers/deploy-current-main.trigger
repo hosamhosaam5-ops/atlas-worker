@@ -81,3 +81,6 @@ Founder order deploy 2026-12-29: deploy merged main (PR #343 store pack, stronge
 Founder order deploy 2026-12-29: deploy merged main (PR #345 dedicated ATLAS support email atlas.data.support@gmail.com on /offer /support /privacy /terms + store pack) after full test suite; verify /health git_sha equals GITHUB_SHA and the four pages show atlas.data.support@gmail.com with no muse-arnob@muse.ai. No pricing/payment/wallet/data change.
 
 Production rollout for PR #347 AgentX signing card on /sign-sarnai: deploy merged main and verify /health git_sha and /sign-sarnai carries AgentX card. agentxsign20261230
+
+
+CEO offer-title deploy 2026-12-31: deploy merged main (PR #349 /offer title leads with Lead Qualification) after full test suite; verify /health git_sha equals GITHUB_SHA and /offer title contains Lead Qualification. No pricing/payment/wallet/data change.
