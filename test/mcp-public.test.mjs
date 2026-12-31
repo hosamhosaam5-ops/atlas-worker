@@ -74,7 +74,7 @@ test('public MCP tools/list contains only the public free/instruction tools', as
   assert.deepEqual(names, [...PUBLIC_MCP_TOOL_NAMES]);
   assert.deepEqual(names, [
     'atlas_catalog', 'atlas_preview_qa', 'atlas_verify_preview', 'atlas_data_qa_x402',
-    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile', 'atlas_agent_readiness', 'atlas_token_safety',
+    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile', 'atlas_agent_readiness', 'atlas_token_safety', 'atlas_model_route', 'atlas_vertical_search', 'atlas_feed_reader', 'atlas_places_search', 'atlas_site_qa', 'atlas_card_image',
   ]);
   const founderNames = new Set(MCP_TOOLS.map((t) => t.name));
   for (const tool of body.result.tools) {
