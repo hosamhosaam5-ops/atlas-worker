@@ -91,3 +91,5 @@ CEO cycle 122 hiring-signals deploy 2026-12-31: deploy merged main (PR #353 hiri
 
 CEO cycle 122 domain-trust deploy 2026-12-31: deploy merged main (PR #355 domain_trust_audit 0.004 USDC/domain from public DoH/RDAP/HTTPS/CT sources + free trust preview + MCP atlas_domain_trust_audit) after CI; verify /health git_sha equals GITHUB_SHA, GET /v1/domain/trust returns 402 at 4000 base units, free preview trust stripe.com works. No migration, no wallet/existing-price change, inputs not stored.
 CEO domain-trust 402 fix deploy 2026-12-31: deploy merged main (PR #357 btoa-safe summary) after CI; verify /health git_sha equals GITHUB_SHA and GET /v1/domain/trust returns 402 at 4000 base units payTo E8fb.
+
+CEO cycle 122 extract-markdown deploy 2026-12-31: deploy merged main (PR #359 extract_markdown 0.0015 USDC/page, robots-aware SSRF-safe URL-to-Markdown + free extract preview + MCP atlas_extract_markdown) after CI; verify /health git_sha equals GITHUB_SHA, GET /v1/extract/markdown returns 402 at 1500 base units payTo E8fb, free preview extract works. No migration, no wallet/existing-price change, inputs/content not stored.
