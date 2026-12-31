@@ -51,7 +51,7 @@ function wrap(text, perLine, maxLines) {
   return lines;
 }
 
-export function renderCardSvg(input, width = 1200, height = 630) {
+function renderCardSvg(input, width = 1200, height = 630) {
   const { background: bg, foreground: fg, accent } = input;
   const scale = width / 1200;
   const parts = [

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateModelRouteInput, modelRoute } from '../src/verify/modelroute.js';
 import { validateVerticalSearchInput, verticalSearch } from '../src/verify/verticalsearch.js';
-import { validateFeedInput, feedReader, parseFeed } from '../src/verify/feeds.js';
+import { validateFeedInput, feedReader } from '../src/verify/feeds.js';
 import { validatePlacesInput, placesSearch } from '../src/verify/places.js';
 import { validateSiteQaInput, siteQa } from '../src/verify/siteqa.js';
-import { validateCardImageInput, cardImage, renderCardSvg } from '../src/verify/cardimage.js';
+import { validateCardImageInput, cardImage } from '../src/verify/cardimage.js';
 
 const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
 
@@ -32,11 +32,10 @@ test('vertical_search: SEC parse + upstream free failure', async () => {
 
 test('feed_reader: RSS parse, non-feed refused free', async () => {
   const xml = '<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title><link>https://example.com</link><item><title>Post &amp; One</title><link>https://example.com/1</link><pubDate>Wed, 31 Dec 2026</pubDate><description>Hello</description></item></channel></rss>';
-  const parsed = parseFeed(xml, 20);
-  assert.equal(parsed.item_count, 1); assert.equal(parsed.items[0].title, 'Post & One');
   const fetchFn = async () => new Response(xml, { status: 200, headers: { 'content-type': 'application/rss+xml' } });
   const out = await feedReader(fetchFn, validateFeedInput({ feed_url: 'https://example.com/feed.xml' }).input);
   assert.equal(out.ok, true);
+  assert.equal(out.item_count, 1); assert.equal(out.items[0].title, 'Post & One');
   const notFeed = await feedReader(async () => new Response('<html></html>', { status: 200 }), validateFeedInput({ feed_url: 'https://example.com/' }).input);
   assert.equal(notFeed.ok, false); assert.equal(notFeed.error, 'NOT_A_FEED');
   assert.equal(validateFeedInput({ feed_url: 'http://127.0.0.1/feed' }).ok, false);
@@ -76,8 +75,8 @@ test('card_image: og + chart svg, escaping, validation', async () => {
   assert.equal(out.ok, true);
   assert.match(out.svg, /Hello &lt;World&gt;/);
   assert.match(out.data_uri, /^data:image\/svg\+xml;base64,/);
-  const chart = renderCardSvg(validateCardImageInput({ template: 'chart', title: 'Growth', data: [{ label: 'Jan', value: 3 }, { label: 'Feb', value: 9 }] }).input);
-  assert.match(chart, /Feb/);
+  const chart = await cardImage(null, validateCardImageInput({ template: 'chart', title: 'Growth', data: [{ label: 'Jan', value: 3 }, { label: 'Feb', value: 9 }] }).input);
+  assert.match(chart.svg, /Feb/);
   assert.equal(validateCardImageInput({ title: 'x', background: 'red' }).ok, false);
   assert.equal(validateCardImageInput({ template: 'chart', title: 'x', data: [{ label: 'a', value: 1 }] }).ok, false);
 });

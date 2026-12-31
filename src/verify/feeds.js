@@ -33,7 +33,7 @@ function tag(block, name) {
   return decodeEntities(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || null;
 }
 
-export function parseFeed(xml, limit) {
+function parseFeed(xml, limit) {
   const isAtom = /<feed[\s>]/i.test(xml) && /<entry[\s>]/i.test(xml);
   const head = xml.split(/<item[\s>]|<entry[\s>]/i)[0];
   const blocks = xml.split(isAtom ? /<entry[\s>]/i : /<item[\s>]/i).slice(1);

@@ -6,7 +6,7 @@
 // estimated cost and names the cheapest fit, with provider source
 // URLs. Prices change; every result carries as_of + verify note.
 
-export const MODEL_PRICES_AS_OF = '2026-12-31';
+const MODEL_PRICES_AS_OF = '2026-12-31';
 
 // Indicative public list prices, USD per 1M tokens (input/output).
 const MODELS = Object.freeze([

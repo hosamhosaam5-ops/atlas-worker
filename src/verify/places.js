@@ -6,7 +6,7 @@
 
 const UA = 'ATLAS-Places/1.0 (atlas.data.support@gmail.com)';
 
-export const PLACE_CATEGORIES = Object.freeze({
+const PLACE_CATEGORIES = Object.freeze({
   restaurant: '["amenity"="restaurant"]',
   cafe: '["amenity"="cafe"]',
   fast_food: '["amenity"="fast_food"]',
