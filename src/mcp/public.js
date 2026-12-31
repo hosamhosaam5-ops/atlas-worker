@@ -33,6 +33,7 @@ import { validateExtractInput, extractMarkdown, truncateExtractResult } from '..
 import { validateTechStackInput, techStack, truncateTechStackResult } from '../verify/techstack.js';
 import { validateCompanyProfileInput, companyProfile, truncateCompanyProfileResult } from '../verify/company.js';
 import { validateAgentReadinessInput, agentReadiness, truncateAgentReadinessResult } from '../verify/readiness.js';
+import { validateTokenSafetyInput, tokenSafety, truncateTokenSafetyResult } from '../verify/tokensafety.js';
 
 export const PUBLIC_MCP_PATH = '/mcp/public';
 export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
@@ -79,7 +80,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_verify_preview',
     title: 'Free email/domain verification preview',
-    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), or 1 Base token/wallet safety check (SAFE/CAUTION/AVOID verdict, score, top reasons; heuristic only, not financial advice), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -90,7 +91,8 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
         extract: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string', maxLength: 2048, description: 'One public http/https URL to extract as Markdown.' } }, description: 'Free page-extract preview for 1 public URL: first 2000 Markdown chars + metadata. Provide exactly one of emails, domain, leads, hiring, trust, or extract.' },
         tech_stack: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048, description: 'One public site URL.' }, domain: { type: 'string', maxLength: 253, description: 'Site domain, e.g. acme.com.' } }, description: 'Free tech-stack preview for 1 site: first 5 detections (name/category/confidence). Send url or domain. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, or company_profile.' },
         company_profile: { type: 'object', additionalProperties: false, properties: { company_name: { type: 'string', maxLength: 200, description: 'Company name, exact registry match.' }, domain: { type: 'string', maxLength: 253, description: 'Company domain, e.g. apple.com.' }, ticker: { type: 'string', maxLength: 12, description: 'US ticker, e.g. AAPL.' }, lei: { type: 'string', maxLength: 20, description: '20-character LEI.' } }, description: 'Free verified company-profile preview for 1 company: identity fields from SEC EDGAR/GLEIF. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, or agent_readiness.' },
-        agent_readiness: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048, description: 'One public site URL.' }, domain: { type: 'string', maxLength: 253, description: 'Site domain, e.g. acme.com.' } }, description: 'Free agent-readiness preview for 1 site: score/grade, per-check status, top 3 fix titles. Send url or domain. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, or agent_readiness.' },
+        agent_readiness: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048, description: 'One public site URL.' }, domain: { type: 'string', maxLength: 253, description: 'Site domain, e.g. acme.com.' } }, description: 'Free agent-readiness preview for 1 site: score/grade, per-check status, top 3 fix titles. Send url or domain. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, agent_readiness, or token_safety.' },
+        token_safety: { type: 'object', additionalProperties: false, properties: { token_address: { type: 'string', maxLength: 42, description: 'Base token contract address (0x + 40 hex).' }, wallet_address: { type: 'string', maxLength: 42, description: 'Base wallet address (0x + 40 hex).' }, address: { type: 'string', maxLength: 42, description: 'Alias address with kind.' }, kind: { type: 'string', enum: ['token', 'wallet'], description: 'With address: token (default) or wallet.' } }, description: 'Free Base token/wallet safety preview: verdict, score, top reasons, first check statuses. Send token_address and/or wallet_address. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, agent_readiness, or token_safety.' },
         leads: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['email'], additionalProperties: false, description: 'One lead: email required, name and company_name optional.', properties: { email: { type: 'string', maxLength: 254, description: 'Lead email address.' }, name: { type: 'string', maxLength: 200, description: 'Optional lead name.' }, company_name: { type: 'string', maxLength: 200, description: 'Optional company name.' } } }, description: 'Up to 10 leads for a free qualification preview (verdict/segment/score only; the paid qualify_leads operation adds company enrichment and the ready-to-import CSV). Provide exactly one of emails, domain, or leads.' },
       },
     },
@@ -283,6 +285,17 @@ async function callPublicTool(name, args, ctx) {
         paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
       };
     }
+    if (args && typeof args === 'object' && args.token_safety !== undefined) {
+      const tokenValidation = validateTokenSafetyInput(args.token_safety);
+      if (!tokenValidation.ok) return { ok: false, ...tokenValidation, charged: false };
+      const safety = await tokenSafety(fetchFn, tokenValidation.input);
+      if (!safety.ok) return { ok: false, preview: true, stored: false, token_safety: safety, charged: false };
+      return {
+        ok: true, preview: true, stored: false,
+        token_safety: truncateTokenSafetyResult(safety),
+        paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
+      };
+    }
     if (args && typeof args === 'object' && args.leads !== undefined) {
       const leadValidation = validateLeadsInput(args, { preview: true });
       if (!leadValidation.ok) return { ok: false, ...leadValidation, charged: false };
@@ -332,7 +345,9 @@ async function callPublicTool(name, args, ctx) {
                 ? validateCompanyProfileInput(args ?? {})
                 : verifyOp.id === 'agent_readiness'
                   ? validateAgentReadinessInput(args ?? {})
-                  : validateVerifyInput(verifyOp.id, args ?? {});
+                  : verifyOp.id === 'token_safety'
+                    ? validateTokenSafetyInput(args ?? {})
+                    : validateVerifyInput(verifyOp.id, args ?? {});
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     return verifyMcpPaymentInstructions(origin, verifyOp, { active: verifyActive, wallet });
   }
