@@ -38,6 +38,10 @@ export const TOKEN_SAFETY_LIMITS = Object.freeze({
 });
 
 export const BASE_RPC_ENDPOINTS = Object.freeze([
+  // PublicNode first: mainnet.base.org answers 403 (Cloudflare bot
+  // rule) to Worker egress and to throttled IPs; it stays as fallback
+  // together with drpc. All are public, no-key endpoints.
+  'https://base-rpc.publicnode.com',
   'https://mainnet.base.org',
   'https://base.drpc.org',
 ]);
@@ -243,7 +247,9 @@ export async function rpcBatch(fetchFn, calls) {
       .map((call, i) => ({ call, id: i + 1 }))
       .filter(({ id }) => !byId.has(id));
     if (pending.length === 0) break;
-    const settled = await Promise.all(pending.map(async ({ call, id }) => {
+    const settled = [];
+    for (let i = 0; i < pending.length; i += 4) {
+      settled.push(...await Promise.all(pending.slice(i, i + 4).map(async ({ call, id }) => {
       try {
         const res = await fetchFn(endpoint, {
           method: 'POST',
@@ -259,7 +265,8 @@ export async function rpcBatch(fetchFn, calls) {
       } catch {
         return null;
       }
-    }));
+      })));
+    }
     let filled = 0;
     for (const entry of settled) {
       if (entry) { byId.set(entry.id, entry.item); filled++; }
