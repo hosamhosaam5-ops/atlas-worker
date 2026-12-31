@@ -224,7 +224,7 @@ test('server.json matches the public endpoint for the Official MCP Registry', ()
     type: 'streamable-http',
     url: 'https://atlas-worker.hosamhosaam5.workers.dev' + PUBLIC_MCP_PATH,
   }]);
-  assert.equal(PUBLIC_MCP_TOOLS.length, 15);
+  assert.equal(PUBLIC_MCP_TOOLS.length, 16);
 });
 
 test('index routes /mcp/public publicly and keeps founder /mcp OAuth-gated', () => {
