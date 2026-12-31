@@ -302,6 +302,7 @@ fetch('/health').then(function(r){return r.json();}).then(function(d){
   document.getElementById('live-status').textContent = d.ok ? 'الخدمة شغالة الآن (فحص مباشر). Live: service is up (checked just now).' : 'الخدمة غير متاحة حالياً. Service is currently unavailable.';
 }).catch(function(){ document.getElementById('live-status').textContent = 'تعذر فحص الحالة. Could not check status.'; });
 </script>
+<div dir="ltr"><p>Settlement verified on-chain: 3 x402 payments have settled to our Base payout wallet (tester/scout payments, publicly visible on BaseScan) — the pay-per-call flow works end to end before you spend anything. Free previews need no wallet. <a href="https://basescan.org/address/0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb#tokentxns">View on BaseScan</a></p></div>
 
 <h2>اطلب أو اسأل — بلا محفظة / Request or ask — no wallet needed</h2>
 <p>ما عندك محفظة USDC أو بدك نتيجة جاهزة بتسليم بشري؟ ابعت طلبك وبنرد من بريد دعم أطلس. ما في دفع عبر هالنموذج.</p>

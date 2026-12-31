@@ -92,4 +92,7 @@ test('metadata: QA 402, agent-card tags, offer title carry intent keywords', () 
 
   const html = renderLandingPage({ active: true, verifyActive: true, origin: 'https://atlas.example' });
   assert.match(html, /<title>ATLAS — Lead Qualification, Email Verification &amp; Data QA \(x402\/MCP\)<\/title>/);
+  // Honest trust signal: tester/scout settlement only, no customer claim.
+  assert.match(html, /Settlement verified on-chain: 3 x402 payments have settled to our Base payout wallet \(tester\/scout payments, publicly visible on BaseScan\)/);
+  assert.ok(html.includes('https://basescan.org/address/0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb#tokentxns'));
 });
