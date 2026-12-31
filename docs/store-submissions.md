@@ -63,3 +63,23 @@ agent-tools.cloud (qualify_leads), Glama claim.
 Still skipped: x402-list ($1 fee for workers.dev hosts), cursor.directory
 (GitHub OAuth requests user:email — private-email read scope, needs a
 separate explicit founder decision), CONNSKILL/nohumans (paid listing).
+
+## Hiring signals (added 2026-12-31, cycle 122 product #1)
+
+- Operation: `hiring_signals`, POST /v1/hiring/signals, 0.004 USDC/company
+  via x402 on Base (below Bosco Labs $0.005/company). MCP tool
+  `atlas_hiring_signals` returns payment instructions; free preview via
+  POST /v1/preview {"hiring":{"company":"stripe"}} or atlas_verify_preview.
+- Input: {company:"board-slug"} or {domain:"acme.com"}, optional
+  ats: greenhouse|lever|ashby.
+- Output: open-role count, departments (when the ATS publishes them),
+  title-derived function mix, seniority mix, top locations, remote share,
+  30/90-day posting velocity, up to 20 newest roles with source URLs.
+- Honest limits: public Greenhouse/Lever/Ashby boards only; no scraping,
+  no personal data; honest not_found when no public board exists (does not
+  mean not hiring); a slug can belong to a different company on another
+  ATS — pass ats to pin the platform.
+- Listing copy: "ATLAS Hiring Signals — company hiring intent from public
+  Greenhouse/Lever/Ashby job boards: open roles, departments, seniority,
+  locations, remote share, and posting velocity with source URLs.
+  0.004 USDC/company via x402, free 1-company preview, no signup."

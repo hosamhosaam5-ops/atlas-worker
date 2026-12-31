@@ -135,6 +135,27 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'hiring_signals',
+    openapi_get_summary: 'Company Hiring Signals API by ATLAS — open roles from public Greenhouse/Lever/Ashby boards (0.004 USDC, x402 Base)',
+    service_name: 'ATLAS Hiring Signals',
+    tags: ['hiring-signals', 'job-board', 'intent-data', 'lead-generation', 'ats'],
+    path: '/v1/hiring/signals',
+    method: 'POST',
+    price_usdc: 0.004,
+    price_source: 'X402_HIRING_SIGNALS',
+    paid: true,
+    summary: 'Hiring signal for one company from its public Greenhouse/Lever/Ashby board: open-role count, departments, seniority mix, top locations, remote share, 30/90-day posting velocity, and up to 20 newest roles with source URLs. Honest not_found when no public board exists on those three ATS; no scraping, no personal data',
+    request_example: { company: 'stripe' },
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        company: { type: 'string', maxLength: 64, examples: ['stripe'], description: 'Public ATS board slug (e.g. stripe for boards.greenhouse.io/stripe). Send company or domain.' },
+        domain: { type: 'string', maxLength: 253, examples: ['stripe.com'], description: 'Company domain; the board slug is derived from its first label. Send company or domain.' },
+        ats: { type: 'string', enum: ['greenhouse', 'lever', 'ashby'], description: 'Optional: check only this ATS instead of all three.' },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -143,7 +164,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, or up to 10 leads (verdict/segment/score, no enrichment), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), or 1 company hiring signal (counts/departments/velocity), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -304,6 +325,7 @@ export function verifyAgentSkill(origin) {
       'Batch-verify 100 emails via x402 (0.04 USDC) and return accept/review/reject counts.',
       'Enrich acme.com: public company profile with provenance plus unverified Wikidata block (0.008 USDC).',
       'Qualify this 80-lead list: verify, dedupe, segment ready/review/suppress, enrich companies, return the ready-to-import CSV (0.99 USDC).',
+      'Hiring signal for stripe: open roles, departments, and posting velocity from its public ATS board (0.004 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -326,6 +348,7 @@ export function verifyOpenApiPaths(origin, wallet) {
               properties: {
                 emails: { type: 'array', maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string' } },
                 domain: { type: 'string' },
+                hiring: { type: 'object', additionalProperties: false, properties: { company: { type: 'string' }, domain: { type: 'string' }, ats: { type: 'string', enum: ['greenhouse', 'lever', 'ashby'] } }, description: 'Free hiring-signal preview for 1 company: open-role count, departments, velocity, 3 newest titles.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
