@@ -29,6 +29,7 @@ import {
 import { validateLeadsInput, qualifyLeads } from '../verify/leads.js';
 import { validateHiringInput, hiringSignals, truncateHiringResult } from '../verify/hiring.js';
 import { validateTrustInput, domainTrustAudit, truncateTrustResult } from '../verify/trust.js';
+import { validateExtractInput, extractMarkdown, truncateExtractResult } from '../verify/extract.js';
 
 export const PUBLIC_MCP_PATH = '/mcp/public';
 export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
@@ -75,14 +76,15 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_verify_preview',
     title: 'Free email/domain verification preview',
-    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), or 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), or 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
         emails: { type: 'array', minItems: 1, maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string', maxLength: 254, description: 'One email address to verify.' }, description: 'Up to 10 email addresses to verify in the free preview. Provide either emails or domain, not both.' },
         domain: { type: 'string', maxLength: 253, description: 'One domain name (e.g. acme.com) for a free mail-auth profile preview. Provide either domain or emails, not both.' },
         hiring: { type: 'object', additionalProperties: false, properties: { company: { type: 'string', maxLength: 64, description: 'Public ATS board slug, e.g. stripe.' }, domain: { type: 'string', maxLength: 253, description: 'Company domain; slug derived from first label.' }, ats: { type: 'string', enum: ['greenhouse', 'lever', 'ashby'], description: 'Optional: check only this ATS.' } }, description: 'Free hiring-signal preview for 1 company. Provide exactly one of emails, domain, leads, hiring, or trust.' },
-        trust: { type: 'object', additionalProperties: false, required: ['domain'], properties: { domain: { type: 'string', maxLength: 253, description: 'Domain to audit, e.g. acme.com.' } }, description: 'Free domain-trust preview for 1 domain: score, grade, per-check status, top 3 fixes. Provide exactly one of emails, domain, leads, hiring, or trust.' },
+        trust: { type: 'object', additionalProperties: false, required: ['domain'], properties: { domain: { type: 'string', maxLength: 253, description: 'Domain to audit, e.g. acme.com.' } }, description: 'Free domain-trust preview for 1 domain: score, grade, per-check status, top 3 fixes. Provide exactly one of emails, domain, leads, hiring, trust, or extract.' },
+        extract: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string', maxLength: 2048, description: 'One public http/https URL to extract as Markdown.' } }, description: 'Free page-extract preview for 1 public URL: first 2000 Markdown chars + metadata. Provide exactly one of emails, domain, leads, hiring, trust, or extract.' },
         leads: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['email'], additionalProperties: false, description: 'One lead: email required, name and company_name optional.', properties: { email: { type: 'string', maxLength: 254, description: 'Lead email address.' }, name: { type: 'string', maxLength: 200, description: 'Optional lead name.' }, company_name: { type: 'string', maxLength: 200, description: 'Optional company name.' } } }, description: 'Up to 10 leads for a free qualification preview (verdict/segment/score only; the paid qualify_leads operation adds company enrichment and the ready-to-import CSV). Provide exactly one of emails, domain, or leads.' },
       },
     },
@@ -232,6 +234,17 @@ async function callPublicTool(name, args, ctx) {
         paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
       };
     }
+    if (args && typeof args === 'object' && args.extract !== undefined) {
+      const extractValidation = validateExtractInput(args.extract);
+      if (!extractValidation.ok) return { ok: false, ...extractValidation, charged: false };
+      const extracted = await extractMarkdown(fetchFn, extractValidation.input);
+      if (!extracted.ok) return { ok: false, preview: true, stored: false, extract: extracted, charged: false };
+      return {
+        ok: true, preview: true, stored: false,
+        extract: truncateExtractResult(extracted),
+        paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
+      };
+    }
     if (args && typeof args === 'object' && args.leads !== undefined) {
       const leadValidation = validateLeadsInput(args, { preview: true });
       if (!leadValidation.ok) return { ok: false, ...leadValidation, charged: false };
@@ -273,7 +286,9 @@ async function callPublicTool(name, args, ctx) {
         ? validateHiringInput(args ?? {})
         : verifyOp.id === 'domain_trust_audit'
           ? validateTrustInput(args ?? {})
-          : validateVerifyInput(verifyOp.id, args ?? {});
+          : verifyOp.id === 'extract_markdown'
+            ? validateExtractInput(args ?? {})
+            : validateVerifyInput(verifyOp.id, args ?? {});
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     return verifyMcpPaymentInstructions(origin, verifyOp, { active: verifyActive, wallet });
   }

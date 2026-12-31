@@ -102,3 +102,30 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
 - Listing copy: "ATLAS Domain Trust Audit — SPF/DMARC/DKIM/MX/TLS posture
   score with evidence and fixes from public sources. 0.004 USDC/domain
   via x402, free 1-domain preview, no signup."
+
+## URL-to-Markdown extraction (added 2026-12-31, cycle 122 product #3)
+
+- Operation: `extract_markdown`, POST /v1/extract/markdown, 0.0015
+  USDC/page via x402 on Base (below cheapest comparable $0.002/page,
+  median $0.005). MCP tool `atlas_extract_markdown` returns payment
+  instructions; free preview via POST /v1/preview
+  {"extract":{"url":"https://example.org/article"}} or
+  atlas_verify_preview (first 2000 Markdown chars + metadata).
+- Input: {url:"https://..."} one public page.
+- Output: clean Markdown (headings, paragraphs, lists, absolute links,
+  basic tables), title/description/author/published/language/canonical
+  metadata when present, word/link counts, final URL, redirect chain,
+  robots verdict.
+- Honest limits: robots.txt honoured for ATLAS-Extract (disallowed
+  paths refused, never fetched); SSRF-guarded (public http/https,
+  ports 80/443, no credentials, private/metadata hosts blocked,
+  redirect hops re-checked); no login/paywall bypass; no JavaScript
+  rendering, so JS-only pages return an honest empty error; 1 MB read
+  cap, 60000-char Markdown cap. Failed, blocked, robots-disallowed,
+  or empty reads run before settlement and are never charged.
+  New-endpoint registration on 402index/SarnAI needs the founder
+  claim/signing step — not submitted detached.
+- Listing copy: "ATLAS Page Extract — clean Markdown from one public
+  URL for research/RAG agents: main content, absolute links, metadata,
+  robots-aware and SSRF-safe. 0.0015 USDC/page via x402, free preview,
+  failed reads free, no signup."

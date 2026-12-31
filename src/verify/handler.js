@@ -35,6 +35,7 @@ import {
 import { validateLeadsInput, qualifyLeads } from './leads.js';
 import { validateHiringInput, hiringSignals, truncateHiringResult } from './hiring.js';
 import { validateTrustInput, domainTrustAudit, truncateTrustResult } from './trust.js';
+import { validateExtractInput, extractMarkdown, truncateExtractResult } from './extract.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -78,7 +79,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, or {"trust":{"domain":"acme.com"}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -107,6 +108,17 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
     return json({
       ok: true, preview: true, stored: false,
       trust: truncateTrustResult(audit),
+      paid_operations: paidHintOps,
+    });
+  }
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.extract !== undefined) {
+    const extractValidation = validateExtractInput(body.extract);
+    if (!extractValidation.ok) return json({ ok: false, ...extractValidation, charged: false }, 400);
+    const extracted = await extractMarkdown(fetchFn, extractValidation.input);
+    if (!extracted.ok) return json({ ok: false, preview: true, stored: false, extract: extracted, paid_operations: paidHintOps }, 422);
+    return json({
+      ok: true, preview: true, stored: false,
+      extract: truncateExtractResult(extracted),
       paid_operations: paidHintOps,
     });
   }
@@ -154,6 +166,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'qualify_leads') return qualifyLeads(fetchFn, input.leads, { enrich: true });
   if (operation.id === 'hiring_signals') return hiringSignals(fetchFn, input);
   if (operation.id === 'domain_trust_audit') return domainTrustAudit(fetchFn, input);
+  if (operation.id === 'extract_markdown') return extractMarkdown(fetchFn, input);
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -165,6 +178,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'qualify_leads') return { operation: operation.id, ...result.summary };
   if (operation.id === 'hiring_signals') return { operation: operation.id, found: result.found, open_roles: result.open_roles ?? 0, ats: result.ats ?? null };
   if (operation.id === 'domain_trust_audit') return { operation: operation.id, found: result.found, score: result.score, grade: result.grade };
+  if (operation.id === 'extract_markdown') return { operation: operation.id, word_count: result.word_count ?? 0, link_count: result.link_count ?? 0 };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -279,9 +293,24 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
       ? validateHiringInput(body)
       : operation.id === 'domain_trust_audit'
         ? validateTrustInput(body)
-        : validateVerifyInput(operation.id, body);
+        : operation.id === 'extract_markdown'
+          ? validateExtractInput(body)
+          : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
+  }
+
+  // extract_markdown: run the extraction BEFORE settlement so a failed,
+  // blocked, robots-disallowed, or empty read is never charged (cycle
+  // 122 product #3 contract). The payment signature was already checked
+  // above, so unpaid callers cannot force fetch work; the result is
+  // delivered after settlement without refetching.
+  let preflightResult = null;
+  if (operation.id === 'extract_markdown') {
+    preflightResult = await extractMarkdown(fetchFn, validation.input);
+    if (!preflightResult.ok) {
+      return json({ ok: false, ...preflightResult, charged: false, operation_id: operation.id }, 422);
+    }
   }
 
   const settlement = await settleX402Payment({
@@ -302,7 +331,7 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   const paymentHeaders = { 'PAYMENT-RESPONSE': btoa(JSON.stringify(settlement.settleData)) };
   let result;
   try {
-    result = await executeOperation(fetchFn, operation, validation.input);
+    result = preflightResult ?? await executeOperation(fetchFn, operation, validation.input);
   } catch (e) {
     // Settlement already succeeded; preserve the paid transaction for
     // reconciliation and tell the customer not to pay again.

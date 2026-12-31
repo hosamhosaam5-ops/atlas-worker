@@ -182,13 +182,14 @@ test('catalog: operation prices map to exact x402 base units', () => {
     ['qualify_leads', '/v1/leads/qualify', 0.99],
     ['hiring_signals', '/v1/hiring/signals', 0.004],
     ['domain_trust_audit', '/v1/domain/trust', 0.004],
+    ['extract_markdown', '/v1/extract/markdown', 0.0015],
   ]);
   const amounts = Object.fromEntries(VERIFY_OPERATIONS.map((op) => [
     op.id, verifyRequirements(ORIGIN, op, WALLET).accepts[0].amount,
   ]));
   assert.deepEqual(amounts, {
     verify_email: '2000', verify_emails_batch: '40000',
-    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000',
+    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000', extract_markdown: '1500',
   });
   for (const op of VERIFY_OPERATIONS) {
     const info = verifyPaymentInfo(ORIGIN, op, WALLET);
@@ -566,7 +567,7 @@ test('discovery: catalog/commerce/agent-card/llms carry verify only when active'
   assert.equal(verifyProduct.pricing_mode, 'FIXED_PER_OPERATION');
   assert.deepEqual(verifyProduct.operations.map((op) => [op.id, op.price_usdc]), [
     ['verify_email', 0.002], ['verify_emails_batch', 0.04],
-    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004],
+    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004], ['extract_markdown', 0.0015],
   ]);
   assert.equal(catalog.verify.offer_status, 'ACTIVE');
   assert.equal(catalog.discovery.verify_operations.verify_email, ORIGIN + '/v1/verify/email');

@@ -173,6 +173,23 @@ export const VERIFY_OPERATIONS = Object.freeze([
       properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Domain to audit (e.g. acme.com), without scheme or path.' } },
     },
   }),
+  Object.freeze({
+    id: 'extract_markdown',
+    openapi_get_summary: 'URL to Markdown API by ATLAS - extract clean Markdown from one public page (0.0015 USDC, x402 Base; robots-aware, SSRF-safe, failed reads free)',
+    service_name: 'ATLAS Page Extract',
+    tags: ['url-to-markdown', 'web-extraction', 'page-reader', 'rag', 'markdown'],
+    path: '/v1/extract/markdown',
+    method: 'POST',
+    price_usdc: 0.0015,
+    price_source: 'X402_EXTRACT_MARKDOWN',
+    paid: true,
+    summary: 'Extract the main content of one public URL as clean Markdown: title, headings, paragraphs, lists, links (absolute), basic tables, metadata (author/date/language/canonical when present), word and link counts, source and final URL. robots.txt honoured, SSRF-guarded redirects, no login/paywall bypass, no JavaScript rendering; failed, blocked, robots-disallowed, or empty reads are refused before settlement and never charged',
+    request_example: { url: 'https://example.org/article' },
+    input_schema: {
+      type: 'object', required: ['url'], additionalProperties: false,
+      properties: { url: { type: 'string', format: 'uri', maxLength: 2048, examples: ['https://example.org/article'], description: 'One public http/https URL (ports 80/443, no credentials). Private/loopback/metadata hosts are blocked; robots.txt is honoured.' } },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -181,7 +198,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), or 1 domain trust score (grade + check status + top fixes), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), or 1 public page Markdown extract (first 2000 chars + metadata), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
