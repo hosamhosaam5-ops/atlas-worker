@@ -91,5 +91,5 @@ test('metadata: QA 402, agent-card tags, offer title carry intent keywords', () 
   for (const tag of ['x402', 'mcp', 'email-verification', 'company-enrichment']) assert.ok(verify.tags.includes(tag), `verify skill ${tag}`);
 
   const html = renderLandingPage({ active: true, verifyActive: true, origin: 'https://atlas.example' });
-  assert.match(html, /<title>ATLAS — Email Verification, Company Enrichment &amp; Pre-Import Data QA \(x402\/MCP\)<\/title>/);
+  assert.match(html, /<title>ATLAS — Lead Qualification, Email Verification &amp; Data QA \(x402\/MCP\)<\/title>/);
 });
