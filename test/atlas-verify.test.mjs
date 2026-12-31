@@ -577,7 +577,7 @@ test('discovery: catalog/commerce/agent-card/llms carry verify only when active'
   assert.equal(verifyProduct.pricing_mode, 'FIXED_PER_OPERATION');
   assert.deepEqual(verifyProduct.operations.map((op) => [op.id, op.price_usdc]), [
     ['verify_email', 0.002], ['verify_emails_batch', 0.04],
-    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004], ['extract_markdown', 0.0015], ['tech_stack', 0.0012], ['company_profile', 0.004], ['agent_readiness', 0.003], ['token_safety', 0.008],
+    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004], ['extract_markdown', 0.0015], ['tech_stack', 0.0012], ['company_profile', 0.004], ['agent_readiness', 0.003], ['token_safety', 0.008], ['model_route', 0.002], ['vertical_search', 0.005], ['feed_reader', 0.002], ['places_search', 0.003], ['site_qa', 0.004], ['card_image', 0.002],
   ]);
   assert.equal(catalog.verify.offer_status, 'ACTIVE');
   assert.equal(catalog.discovery.verify_operations.verify_email, ORIGIN + '/v1/verify/email');
