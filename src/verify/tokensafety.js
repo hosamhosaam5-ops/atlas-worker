@@ -229,31 +229,46 @@ function timeoutSignal(ms) {
   return undefined;
 }
 
-// One JSON-RPC batch per endpoint, fallback to the next public endpoint.
+// Parallel single JSON-RPC calls per endpoint (the public Base RPC
+// rejects batch arrays from some egress networks; single calls are
+// the production-proven shape in src/orders/payment.js). Missing or
+// transport-failed calls are retried on the next public endpoint.
 // Returns { endpoint, byId: Map(id -> {result}|{error}) } or null when
-// every endpoint failed at transport level.
+// every endpoint failed at transport level for every call.
 export async function rpcBatch(fetchFn, calls) {
-  const payload = calls.map((call, i) => ({ jsonrpc: '2.0', id: i + 1, method: call.method, params: call.params }));
+  const byId = new Map();
+  let usedEndpoint = null;
   for (const endpoint of BASE_RPC_ENDPOINTS) {
-    try {
-      const res = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'user-agent': 'ATLAS-TokenSafety/1.0 (+https://atlas-worker.hosamhosaam5.workers.dev/offer)' },
-        body: JSON.stringify(payload),
-        signal: timeoutSignal(TOKEN_SAFETY_LIMITS.rpc_timeout_ms),
-      });
-      if (!res || !res.ok) continue;
-      const data = await res.json();
-      if (!Array.isArray(data) || data.length === 0) continue;
-      const byId = new Map();
-      for (const item of data) {
-        if (item && typeof item.id === 'number') byId.set(item.id, item);
+    const pending = calls
+      .map((call, i) => ({ call, id: i + 1 }))
+      .filter(({ id }) => !byId.has(id));
+    if (pending.length === 0) break;
+    const settled = await Promise.all(pending.map(async ({ call, id }) => {
+      try {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: call.method, params: call.params }),
+          signal: timeoutSignal(TOKEN_SAFETY_LIMITS.rpc_timeout_ms),
+        });
+        if (!res || !res.ok) return null;
+        const data = await res.json();
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+        if (!('result' in data) && !('error' in data)) return null;
+        return { id, item: data };
+      } catch {
+        return null;
       }
-      if (byId.size === 0) continue;
-      return { endpoint, byId };
-    } catch { /* try next public endpoint */ }
+    }));
+    let filled = 0;
+    for (const entry of settled) {
+      if (entry) { byId.set(entry.id, entry.item); filled++; }
+    }
+    if (filled > 0 && !usedEndpoint) usedEndpoint = endpoint;
+    if (byId.size === calls.length) break;
   }
-  return null;
+  if (byId.size === 0) return null;
+  return { endpoint: usedEndpoint, byId };
 }
 
 async function fetchJson(fetchFn, url) {

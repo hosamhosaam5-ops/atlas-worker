@@ -53,9 +53,10 @@ function mockFetch(scenario = {}) {
       if (s.blockscoutVerified === null) return new Response('forbidden', { status: 403 });
       return Response.json({ is_verified: s.blockscoutVerified });
     }
-    // JSON-RPC batch
+    // JSON-RPC single calls (parallel), batch tolerated
     if (s.rpcDown) throw new Error('network down');
-    const calls = JSON.parse(init.body);
+    const parsed = JSON.parse(init.body);
+    const calls = Array.isArray(parsed) ? parsed : [parsed];
     const results = calls.map((call) => {
       const { method, params } = call;
       let result = '0x';
@@ -89,7 +90,7 @@ function mockFetch(scenario = {}) {
         ? { jsonrpc: '2.0', id: call.id, error }
         : { jsonrpc: '2.0', id: call.id, result };
     });
-    return Response.json(results);
+    return Response.json(Array.isArray(parsed) ? results : results[0]);
   };
 }
 
