@@ -156,6 +156,23 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'domain_trust_audit',
+    openapi_get_summary: 'Domain Trust Audit API by ATLAS — SPF/DMARC/DKIM/MX/TLS/headers/RDAP posture score with fixes (0.004 USDC, x402 Base)',
+    service_name: 'ATLAS Domain Trust Audit',
+    tags: ['domain-trust', 'email-authentication', 'spf-dmarc-dkim', 'dns-audit', 'tls-check'],
+    path: '/v1/domain/trust',
+    method: 'POST',
+    price_usdc: 0.004,
+    price_source: 'X402_DOMAIN_TRUST_AUDIT',
+    paid: true,
+    summary: 'One-call domain/email-auth trust audit from public sources: MX, SPF policy, DMARC policy, DKIM common selectors, HTTPS + HTTP redirect, security headers, CT-log certificate expiry, RDAP age/registrar — 0-100 score with per-check evidence and plain fix recommendations. Unknown lookups excluded from score, never invented; posture check, not a deliverability guarantee',
+    request_example: { domain: 'acme.com' },
+    input_schema: {
+      type: 'object', required: ['domain'], additionalProperties: false,
+      properties: { domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Domain to audit (e.g. acme.com), without scheme or path.' } },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -164,7 +181,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), or 1 company hiring signal (counts/departments/velocity), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), or 1 domain trust score (grade + check status + top fixes), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -326,6 +343,7 @@ export function verifyAgentSkill(origin) {
       'Enrich acme.com: public company profile with provenance plus unverified Wikidata block (0.008 USDC).',
       'Qualify this 80-lead list: verify, dedupe, segment ready/review/suppress, enrich companies, return the ready-to-import CSV (0.99 USDC).',
       'Hiring signal for stripe: open roles, departments, and posting velocity from its public ATS board (0.004 USDC).',
+      'Domain trust audit for acme.com: SPF/DMARC/DKIM/MX/TLS posture score with fixes (0.004 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -349,6 +367,7 @@ export function verifyOpenApiPaths(origin, wallet) {
                 emails: { type: 'array', maxItems: VERIFY_LIMITS.preview_max_emails, items: { type: 'string' } },
                 domain: { type: 'string' },
                 hiring: { type: 'object', additionalProperties: false, properties: { company: { type: 'string' }, domain: { type: 'string' }, ats: { type: 'string', enum: ['greenhouse', 'lever', 'ashby'] } }, description: 'Free hiring-signal preview for 1 company: open-role count, departments, velocity, 3 newest titles.' },
+                trust: { type: 'object', additionalProperties: false, required: ['domain'], properties: { domain: { type: 'string' } }, description: 'Free domain-trust preview for 1 domain: score, grade, per-check status, top 3 fixes.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },

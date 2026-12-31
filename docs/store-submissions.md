@@ -83,3 +83,22 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   Greenhouse/Lever/Ashby job boards: open roles, departments, seniority,
   locations, remote share, and posting velocity with source URLs.
   0.004 USDC/company via x402, free 1-company preview, no signup."
+
+## Domain trust audit (added 2026-12-31, cycle 122 product #4)
+
+- Operation: `domain_trust_audit`, POST /v1/domain/trust, 0.004 USDC/domain
+  via x402 on Base (below Domain Trust $0.005/report). MCP tool
+  `atlas_domain_trust_audit` returns payment instructions; free preview via
+  POST /v1/preview {"trust":{"domain":"acme.com"}} or atlas_verify_preview.
+- Input: {domain:"acme.com"}.
+- Output: 0-100 score + grade with per-check breakdown (MX, SPF, DMARC,
+  DKIM common selectors, HTTPS/redirect, security headers, RDAP age),
+  evidence records, CT-log certificate expiry, plain fix list.
+- Honest limits: public sources only (DoH, RDAP, HTTPS headers, CT logs);
+  DKIM common selectors only; certificate from CT logs, not a live
+  handshake; unknown lookups excluded from score; posture check, not a
+  deliverability guarantee. New-endpoint registration on 402index/SarnAI
+  needs the founder claim/signing step — not submitted detached.
+- Listing copy: "ATLAS Domain Trust Audit — SPF/DMARC/DKIM/MX/TLS posture
+  score with evidence and fixes from public sources. 0.004 USDC/domain
+  via x402, free 1-domain preview, no signup."
