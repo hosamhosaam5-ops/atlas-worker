@@ -34,6 +34,7 @@ import {
 } from './engine.js';
 import { validateLeadsInput, qualifyLeads } from './leads.js';
 import { validateHiringInput, hiringSignals, truncateHiringResult } from './hiring.js';
+import { validateTrustInput, domainTrustAudit, truncateTrustResult } from './trust.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -77,7 +78,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, or {"hiring":{"company":"stripe"}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, or {"trust":{"domain":"acme.com"}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -96,6 +97,16 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
     return json({
       ok: true, preview: true, stored: false,
       hiring: truncateHiringResult(signal),
+      paid_operations: paidHintOps,
+    });
+  }
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.trust !== undefined) {
+    const trustValidation = validateTrustInput(body.trust);
+    if (!trustValidation.ok) return json({ ok: false, ...trustValidation, charged: false }, 400);
+    const audit = await domainTrustAudit(fetchFn, trustValidation.input);
+    return json({
+      ok: true, preview: true, stored: false,
+      trust: truncateTrustResult(audit),
       paid_operations: paidHintOps,
     });
   }
@@ -142,6 +153,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain, { companyName: input.company_name });
   if (operation.id === 'qualify_leads') return qualifyLeads(fetchFn, input.leads, { enrich: true });
   if (operation.id === 'hiring_signals') return hiringSignals(fetchFn, input);
+  if (operation.id === 'domain_trust_audit') return domainTrustAudit(fetchFn, input);
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -152,6 +164,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'verify_domain') return { operation: operation.id, mail_readiness: result.mail_readiness };
   if (operation.id === 'qualify_leads') return { operation: operation.id, ...result.summary };
   if (operation.id === 'hiring_signals') return { operation: operation.id, found: result.found, open_roles: result.open_roles ?? 0, ats: result.ats ?? null };
+  if (operation.id === 'domain_trust_audit') return { operation: operation.id, found: result.found, score: result.score, grade: result.grade };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -264,7 +277,9 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
     ? validateLeadsInput(body)
     : operation.id === 'hiring_signals'
       ? validateHiringInput(body)
-      : validateVerifyInput(operation.id, body);
+      : operation.id === 'domain_trust_audit'
+        ? validateTrustInput(body)
+        : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
   }

@@ -21,7 +21,7 @@ test('well-known x402 manifest validates for Agent Bazaar shape', () => {
   const doc = productionManifest();
   assert.equal(X402_MANIFEST_PATH, '/.well-known/x402.json');
   assert.equal(doc.x402Version, 2);
-  assert.equal(doc.resources.length, 7);
+  assert.equal(doc.resources.length, 8);
   for (const resource of doc.resources) {
     assert.match(resource.url, /^https:\/\/atlas-worker\.hosamhosaam5\.workers\.dev\//);
     assert.ok(resource.description.length > 0);
@@ -56,6 +56,7 @@ test('manifest amounts mirror live paid endpoints in base units', () => {
     '/v1/enrich/company': '8000',
     '/v1/leads/qualify': '990000',
     '/v1/hiring/signals': '4000',
+    '/v1/domain/trust': '4000',
   };
   for (const [path, amount] of Object.entries(expected)) {
     const resource = byUrl.get(PRODUCTION_ORIGIN + path);
