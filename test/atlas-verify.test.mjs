@@ -187,13 +187,19 @@ test('catalog: operation prices map to exact x402 base units', () => {
     ['company_profile', '/v1/company/profile', 0.004],
     ['agent_readiness', '/v1/agent/readiness', 0.003],
     ['token_safety', '/v1/token/safety', 0.008],
+    ['model_route', '/v1/model/route', 0.002],
+    ['vertical_search', '/v1/search/vertical', 0.005],
+    ['feed_reader', '/v1/feed/read', 0.002],
+    ['places_search', '/v1/places/search', 0.003],
+    ['site_qa', '/v1/site/qa', 0.004],
+    ['card_image', '/v1/image/card', 0.002],
   ]);
   const amounts = Object.fromEntries(VERIFY_OPERATIONS.map((op) => [
     op.id, verifyRequirements(ORIGIN, op, WALLET).accepts[0].amount,
   ]));
   assert.deepEqual(amounts, {
     verify_email: '2000', verify_emails_batch: '40000',
-    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000', extract_markdown: '1500', tech_stack: '1200', company_profile: '4000', agent_readiness: '3000', token_safety: '8000',
+    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000', extract_markdown: '1500', tech_stack: '1200', company_profile: '4000', agent_readiness: '3000', token_safety: '8000', model_route: '2000', vertical_search: '5000', feed_reader: '2000', places_search: '3000', site_qa: '4000', card_image: '2000',
   });
   for (const op of VERIFY_OPERATIONS) {
     const info = verifyPaymentInfo(ORIGIN, op, WALLET);
