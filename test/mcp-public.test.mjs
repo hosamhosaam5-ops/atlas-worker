@@ -74,7 +74,7 @@ test('public MCP tools/list contains only the public free/instruction tools', as
   assert.deepEqual(names, [...PUBLIC_MCP_TOOL_NAMES]);
   assert.deepEqual(names, [
     'atlas_catalog', 'atlas_preview_qa', 'atlas_verify_preview', 'atlas_data_qa_x402',
-    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile',
+    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile', 'atlas_agent_readiness',
   ]);
   const founderNames = new Set(MCP_TOOLS.map((t) => t.name));
   for (const tool of body.result.tools) {
@@ -224,7 +224,7 @@ test('server.json matches the public endpoint for the Official MCP Registry', ()
     type: 'streamable-http',
     url: 'https://atlas-worker.hosamhosaam5.workers.dev' + PUBLIC_MCP_PATH,
   }]);
-  assert.equal(PUBLIC_MCP_TOOLS.length, 14);
+  assert.equal(PUBLIC_MCP_TOOLS.length, 15);
 });
 
 test('index routes /mcp/public publicly and keeps founder /mcp OAuth-gated', () => {

@@ -232,6 +232,26 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'agent_readiness',
+    openapi_get_summary: 'Agent Readiness Audit API by ATLAS - llms.txt, AI crawlers, MCP/x402/OpenAPI/A2A discovery, schema score with paste-ready fixes (0.003 USDC, x402 Base; unreadable sites free)',
+    service_name: 'ATLAS Agent Readiness',
+    tags: ['agent-readiness', 'geo-audit', 'llms-txt', 'ai-crawlers', 'mcp-discovery'],
+    path: '/v1/agent/readiness',
+    method: 'POST',
+    price_usdc: 0.003,
+    price_source: 'X402_AGENT_READINESS',
+    paid: true,
+    summary: 'Agent-readiness / GEO audit of one public site from public signals only: llms.txt presence and validity, robots.txt rules for 10 AI crawlers (GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot, Google-Extended, CCBot, Applebot-Extended, Meta-ExternalAgent, Amazonbot), sitemap, structured data JSON-LD/schema types, OpenAPI discovery, MCP discovery (.well-known/mcp), x402 discovery (.well-known/x402), A2A agent card (.well-known/agent-card.json), meta description/Open Graph, canonical, and HTTPS - 0-100 score with per-check evidence and prioritized paste-ready fixes. Unreadable checks are unknown and excluded from the score, never invented; a site that cannot be read at all runs before settlement and is never charged. Measures published discovery signals only: no ranking, citation, traffic, or revenue promise. Send url or domain',
+    request_example: { domain: 'acme.com' },
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        url: { type: 'string', format: 'uri', maxLength: 2048, examples: ['https://acme.com'], description: 'One public http/https site URL (ports 80/443, no credentials). Send url or domain, not both. Private/loopback/metadata hosts are blocked; robots.txt is honoured for the homepage fetch.' },
+        domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Site domain (e.g. acme.com); https://<domain>/ is audited. Send url or domain, not both.' },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -240,7 +260,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), or 1 verified company profile (identity fields from SEC EDGAR/GLEIF), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (score/grade, per-check status, top 3 fix titles), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -405,6 +425,7 @@ export function verifyAgentSkill(origin) {
       'Domain trust audit for acme.com: SPF/DMARC/DKIM/MX/TLS posture score with fixes (0.004 USDC).',
       'Tech stack for acme.com: Shopify/Stripe/analytics/framework detections with evidence and confidence (0.0012 USDC).',
       'Verified company profile for AAPL: legal name, CIK, LEI status, jurisdiction, SIC, latest filings, every field source-linked (0.004 USDC).',
+      'Agent-readiness audit for acme.com: llms.txt, AI crawlers, MCP/x402/OpenAPI/A2A discovery, schema score with paste-ready fixes (0.003 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -432,6 +453,7 @@ export function verifyOpenApiPaths(origin, wallet) {
                 extract: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string' } }, description: 'Free page-extract preview for 1 public URL: first 2000 Markdown chars + metadata.' },
                 tech_stack: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free tech-stack preview for 1 site: first 5 detections (name/category/confidence). Send url or domain.' },
                 company_profile: { type: 'object', additionalProperties: false, properties: { company_name: { type: 'string' }, domain: { type: 'string' }, ticker: { type: 'string' }, lei: { type: 'string' } }, description: 'Free verified company-profile preview for 1 company: identity fields from SEC EDGAR/GLEIF. Send at least one of company_name, domain, ticker, lei.' },
+                agent_readiness: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free agent-readiness preview for 1 site: score/grade, per-check status, top 3 fix titles. Send url or domain.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
