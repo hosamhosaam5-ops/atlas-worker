@@ -42,9 +42,10 @@ test('feed_reader: RSS parse, non-feed refused free', async () => {
 });
 
 test('places_search: OSM parse + area not found free', async () => {
-  const fetchFn = async (url) => String(url).includes('nominatim')
+  let calls = 0;
+  const fetchFn = async () => (++calls === 1
     ? jsonRes([{ lat: '24.7', lon: '46.6', display_name: 'Riyadh' }])
-    : jsonRes({ elements: [{ type: 'node', id: 1, lat: 24.71, lon: 46.67, tags: { name: 'Cafe One', opening_hours: 'Mo-Su 08:00-22:00', 'addr:street': 'King Fahd Rd' } }] });
+    : jsonRes([{ name: 'Cafe One', lat: '24.71', lon: '46.67', osm_type: 'node', osm_id: 1, address: { road: 'King Fahd Rd', city: 'Riyadh' }, extratags: { opening_hours: 'Mo-Su 08:00-22:00' } }]));
   const out = await placesSearch(fetchFn, validatePlacesInput({ category: 'cafe', area: 'Riyadh' }).input);
   assert.equal(out.ok, true); assert.equal(out.places[0].name, 'Cafe One');
   assert.match(out.attribution, /OpenStreetMap/);

@@ -265,7 +265,7 @@ registration on 402index/SarnAI needs the founder claim/signing step.
 - `feed_reader` POST /v1/feed/read 0.002 USDC: structured items from
   one caller-supplied public RSS/Atom feed. NOT platform scraping.
 - `places_search` POST /v1/places/search 0.003 USDC: local places by
-  category + area from public OpenStreetMap (Nominatim + Overpass),
+  category + area from public OpenStreetMap (Nominatim),
   ODbL attribution, coverage as mapped.
 - `site_qa` POST /v1/site/qa 0.004 USDC: fetch-based page QA score
   (headers/meta/headings/alt/broken-link sample/weight). NOT a cloud

@@ -1,24 +1,19 @@
 // ATLAS Places Search (2025 top-10 gap #7): local places from public
-// OpenStreetMap data via Nominatim (area geocode) + Overpass (POI
-// query), both public no-key APIs with declared User-Agent. Coverage
+// OpenStreetMap data via Nominatim (area geocode + bounded POI
+// search), a public no-key API with declared User-Agent. Coverage
 // is whatever OSM mappers recorded; absence is not proof a place does
 // not exist. Failed upstream reads never charged.
 
 const UA = 'ATLAS-Places/1.0 (atlas.data.support@gmail.com)';
 
+// Nominatim POI search terms per category. Overpass was dropped after
+// live verification: overpass-api.de returns 521 to Worker egress and
+// public mirrors timed out, while Nominatim answers from the Worker.
 const PLACE_CATEGORIES = Object.freeze({
-  restaurant: '["amenity"="restaurant"]',
-  cafe: '["amenity"="cafe"]',
-  fast_food: '["amenity"="fast_food"]',
-  pharmacy: '["amenity"="pharmacy"]',
-  hospital: '["amenity"="hospital"]',
-  school: '["amenity"="school"]',
-  hotel: '["tourism"="hotel"]',
-  supermarket: '["shop"="supermarket"]',
-  bakery: '["shop"="bakery"]',
-  gym: '["leisure"="fitness_centre"]',
-  bank: '["amenity"="bank"]',
-  fuel: '["amenity"="fuel"]',
+  restaurant: 'restaurant', cafe: 'cafe', fast_food: 'fast food',
+  pharmacy: 'pharmacy', hospital: 'hospital', school: 'school',
+  hotel: 'hotel', supermarket: 'supermarket', bakery: 'bakery',
+  gym: 'gym', bank: 'bank', fuel: 'fuel station',
 });
 
 export function validatePlacesInput(body) {
@@ -55,29 +50,32 @@ export async function placesSearch(fetchFn, input) {
       lat = Number(geo[0].lat); lon = Number(geo[0].lon);
       areaLabel = geo[0].display_name || input.area;
     }
-    const filter = PLACE_CATEGORIES[input.category];
-    const query = '[out:json][timeout:20];(node' + filter + '(around:' + input.radius_m + ',' + lat + ',' + lon + ');way' + filter + '(around:' + input.radius_m + ',' + lat + ',' + lon + '););out center ' + input.limit + ';';
-    const res = await fetchFn('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'data=' + encodeURIComponent(query),
-      signal: AbortSignal.timeout(25000),
+    const dLat = input.radius_m / 111320;
+    const dLon = input.radius_m / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+    const viewbox = [lon - dLon, lat + dLat, lon + dLon, lat - dLat].join(',');
+    const poiUrl = 'https://nominatim.openstreetmap.org/search?format=json&limit=' + input.limit
+      + '&addressdetails=1&extratags=1&bounded=1&viewbox=' + viewbox
+      + '&q=' + encodeURIComponent(PLACE_CATEGORIES[input.category]);
+    const res = await fetchFn(poiUrl, {
+      headers: { 'user-agent': UA, accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw new Error('OVERPASS_HTTP_' + res.status);
-    const data = await res.json();
-    const places = (data.elements || []).slice(0, input.limit).map((el) => {
-      const t = el.tags || {};
-      const address = [t['addr:street'], t['addr:housenumber'], t['addr:city']].filter(Boolean).join(' ') || null;
+    if (!res.ok) throw new Error('NOMINATIM_POI_HTTP_' + res.status);
+    const rows = await res.json();
+    const places = (Array.isArray(rows) ? rows : []).slice(0, input.limit).map((r) => {
+      const a = r.address || {};
+      const t = r.extratags || {};
+      const address = [a.road, a.house_number, a.suburb, a.city || a.town || a.village].filter(Boolean).join(', ') || null;
       return {
-        name: t.name || t['name:en'] || null,
+        name: r.name || null,
         category: input.category,
-        lat: el.lat ?? el.center?.lat ?? null,
-        lon: el.lon ?? el.center?.lon ?? null,
+        lat: r.lat ? Number(r.lat) : null,
+        lon: r.lon ? Number(r.lon) : null,
         address,
         opening_hours: t.opening_hours || null,
         website: t.website || t['contact:website'] || null,
         cuisine: t.cuisine || null,
-        osm_url: 'https://www.openstreetmap.org/' + el.type + '/' + el.id,
+        osm_url: r.osm_type && r.osm_id ? 'https://www.openstreetmap.org/' + r.osm_type + '/' + r.osm_id : null,
       };
     });
     return {
