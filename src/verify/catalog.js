@@ -210,6 +210,28 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'company_profile',
+    openapi_get_summary: 'Verified Company Profile API by ATLAS - SEC EDGAR + GLEIF LEI registry profile, every field source-linked (0.004 USDC, x402 Base; not-found/ambiguous free)',
+    service_name: 'ATLAS Company Profile',
+    tags: ['company-profile', 'company-enrichment', 'sec-edgar', 'lei', 'firmographics'],
+    path: '/v1/company/profile',
+    method: 'POST',
+    price_usdc: 0.004,
+    price_source: 'X402_COMPANY_PROFILE',
+    paid: true,
+    summary: 'Verified company profile for one company from public registries only (SEC EDGAR submissions + GLEIF LEI records): legal name, tickers/exchanges, CIK, LEI + registration/entity status, jurisdiction and state of incorporation, headquarters and legal address (company-level only, no personal data), SIC/industry, incorporation and LEI registration dates, former names, website when the source publishes it, and latest filing dates/types - every field with source, source URL, and fetched_at, honest nulls, plus a source-attributed unverified Wikidata block on exact-label match. Send company_name and/or domain, ticker, or LEI. Honest not_found/ambiguous with candidates when no unique registry match exists; those reads run before settlement and are never charged. Coverage strongest for US-listed and LEI-registered companies',
+    request_example: { ticker: 'AAPL' },
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        company_name: { type: 'string', maxLength: 200, examples: ['Apple Inc.'], description: 'Company legal or common name; exact registry-name match only (legal suffixes ignored). Send at least one of company_name, domain, ticker, lei.' },
+        domain: { type: 'string', maxLength: 253, examples: ['apple.com'], description: 'Company domain; alone, the public homepage name is matched against the registries, and an SEC website mismatch returns ambiguous.' },
+        ticker: { type: 'string', maxLength: 12, examples: ['AAPL'], description: 'US-listed ticker symbol (class shares with dot or dash, e.g. BRK-B).' },
+        lei: { type: 'string', maxLength: 20, examples: ['HWUPKR0MPOU8FGXBT394'], description: '20-character Legal Entity Identifier (ISO 17442 checksum validated).' },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -218,7 +240,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), or 1 verified company profile (identity fields from SEC EDGAR/GLEIF), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -382,6 +404,7 @@ export function verifyAgentSkill(origin) {
       'Hiring signal for stripe: open roles, departments, and posting velocity from its public ATS board (0.004 USDC).',
       'Domain trust audit for acme.com: SPF/DMARC/DKIM/MX/TLS posture score with fixes (0.004 USDC).',
       'Tech stack for acme.com: Shopify/Stripe/analytics/framework detections with evidence and confidence (0.0012 USDC).',
+      'Verified company profile for AAPL: legal name, CIK, LEI status, jurisdiction, SIC, latest filings, every field source-linked (0.004 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -408,6 +431,7 @@ export function verifyOpenApiPaths(origin, wallet) {
                 trust: { type: 'object', additionalProperties: false, required: ['domain'], properties: { domain: { type: 'string' } }, description: 'Free domain-trust preview for 1 domain: score, grade, per-check status, top 3 fixes.' },
                 extract: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string' } }, description: 'Free page-extract preview for 1 public URL: first 2000 Markdown chars + metadata.' },
                 tech_stack: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free tech-stack preview for 1 site: first 5 detections (name/category/confidence). Send url or domain.' },
+                company_profile: { type: 'object', additionalProperties: false, properties: { company_name: { type: 'string' }, domain: { type: 'string' }, ticker: { type: 'string' }, lei: { type: 'string' } }, description: 'Free verified company-profile preview for 1 company: identity fields from SEC EDGAR/GLEIF. Send at least one of company_name, domain, ticker, lei.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
