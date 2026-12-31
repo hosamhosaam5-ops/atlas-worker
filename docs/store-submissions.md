@@ -247,3 +247,29 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   SAFE/CAUTION/AVOID verdict with owner/proxy/mint/blacklist evidence.
   0.008 USDC/check via x402, free preview, invalid reads free, no
   signup, not financial advice."
+
+## Six 2025-gap products (added 2027-01-01, founder order)
+
+Honest $0 cores of the 2025 top-10 categories ATLAS lacked; each
+states what it is NOT. All: x402 Base, free preview via POST
+/v1/preview or atlas_verify_preview, MCP payment-instruction tool,
+failed reads before settlement never charged. New-endpoint
+registration on 402index/SarnAI needs the founder claim/signing step.
+
+- `model_route` POST /v1/model/route 0.002 USDC: cheapest-fit LLM by
+  task/context/token volume from curated public list prices with
+  provider sources. Routing intelligence only, NOT inference.
+- `vertical_search` POST /v1/search/vertical 0.005 USDC: SEC EDGAR
+  full-text filing search + Common Crawl capture lookup. Public
+  vertical indexes only, NOT general web search.
+- `feed_reader` POST /v1/feed/read 0.002 USDC: structured items from
+  one caller-supplied public RSS/Atom feed. NOT platform scraping.
+- `places_search` POST /v1/places/search 0.003 USDC: local places by
+  category + area from public OpenStreetMap (Nominatim + Overpass),
+  ODbL attribution, coverage as mapped.
+- `site_qa` POST /v1/site/qa 0.004 USDC: fetch-based page QA score
+  (headers/meta/headings/alt/broken-link sample/weight). NOT a cloud
+  browser or code sandbox; no JS rendering.
+- `card_image` POST /v1/image/card 0.002 USDC: deterministic
+  1200x630 SVG OG/quote/bar-chart template + data URI. NOT AI
+  image/video/voice generation; no stock imagery.

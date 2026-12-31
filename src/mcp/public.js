@@ -34,6 +34,21 @@ import { validateTechStackInput, techStack, truncateTechStackResult } from '../v
 import { validateCompanyProfileInput, companyProfile, truncateCompanyProfileResult } from '../verify/company.js';
 import { validateAgentReadinessInput, agentReadiness, truncateAgentReadinessResult } from '../verify/readiness.js';
 import { validateTokenSafetyInput, tokenSafety, truncateTokenSafetyResult } from '../verify/tokensafety.js';
+import { validateModelRouteInput, modelRoute, truncateModelRouteResult } from '../verify/modelroute.js';
+import { validateVerticalSearchInput, verticalSearch, truncateVerticalSearchResult } from '../verify/verticalsearch.js';
+import { validateFeedInput, feedReader, truncateFeedResult } from '../verify/feeds.js';
+import { validatePlacesInput, placesSearch, truncatePlacesResult } from '../verify/places.js';
+import { validateSiteQaInput, siteQa, truncateSiteQaResult } from '../verify/siteqa.js';
+import { validateCardImageInput, cardImage, truncateCardImageResult } from '../verify/cardimage.js';
+
+const NEW_PREVIEWS = {
+  model_route: { validate: validateModelRouteInput, run: modelRoute, truncate: truncateModelRouteResult },
+  vertical_search: { validate: validateVerticalSearchInput, run: verticalSearch, truncate: truncateVerticalSearchResult },
+  feed_reader: { validate: validateFeedInput, run: feedReader, truncate: truncateFeedResult },
+  places_search: { validate: validatePlacesInput, run: placesSearch, truncate: truncatePlacesResult },
+  site_qa: { validate: validateSiteQaInput, run: siteQa, truncate: truncateSiteQaResult },
+  card_image: { validate: validateCardImageInput, run: cardImage, truncate: truncateCardImageResult },
+};
 
 export const PUBLIC_MCP_PATH = '/mcp/public';
 export const PUBLIC_MCP_SERVER_INFO = Object.freeze({
@@ -80,7 +95,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_verify_preview',
     title: 'Free email/domain verification preview',
-    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), or 1 Base token/wallet safety check (SAFE/CAUTION/AVOID verdict, score, top reasons; heuristic only, not financial advice), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), or 1 Base token/wallet safety check (SAFE/CAUTION/AVOID verdict, score, top reasons; heuristic only, not financial advice), 1 model-route recommendation (routing intelligence, not inference), 1 vertical search (SEC/Common Crawl public indexes, not general web search), 1 public RSS/Atom feed read (no platform scraping), 1 OpenStreetMap places search, 1 fetch-based site QA audit (not a cloud browser), or 1 programmatic card image SVG (not AI generation), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -93,6 +108,13 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
         company_profile: { type: 'object', additionalProperties: false, properties: { company_name: { type: 'string', maxLength: 200, description: 'Company name, exact registry match.' }, domain: { type: 'string', maxLength: 253, description: 'Company domain, e.g. apple.com.' }, ticker: { type: 'string', maxLength: 12, description: 'US ticker, e.g. AAPL.' }, lei: { type: 'string', maxLength: 20, description: '20-character LEI.' } }, description: 'Free verified company-profile preview for 1 company: identity fields from SEC EDGAR/GLEIF. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, or agent_readiness.' },
         agent_readiness: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048, description: 'One public site URL.' }, domain: { type: 'string', maxLength: 253, description: 'Site domain, e.g. acme.com.' } }, description: 'Free agent-readiness preview for 1 site: score/grade, per-check status, top 3 fix titles. Send url or domain. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, agent_readiness, or token_safety.' },
         token_safety: { type: 'object', additionalProperties: false, properties: { token_address: { type: 'string', maxLength: 42, description: 'Base token contract address (0x + 40 hex).' }, wallet_address: { type: 'string', maxLength: 42, description: 'Base wallet address (0x + 40 hex).' }, address: { type: 'string', maxLength: 42, description: 'Alias address with kind.' }, kind: { type: 'string', enum: ['token', 'wallet'], description: 'With address: token (default) or wallet.' } }, description: 'Free Base token/wallet safety preview: verdict, score, top reasons, first check statuses. Send token_address and/or wallet_address. Provide exactly one of emails, domain, leads, hiring, trust, extract, tech_stack, company_profile, agent_readiness, or token_safety.' },
+
+        model_route: { type: 'object', additionalProperties: false, properties: { task: { type: 'string', enum: ['reasoning', 'coding', 'chat', 'extraction', 'classification'] }, min_context_tokens: { type: 'number' }, input_tokens_per_call: { type: 'number' }, output_tokens_per_call: { type: 'number' }, calls_per_month: { type: 'number' }, max_cost_per_call_usd: { type: 'number' }, tier: { type: 'string', enum: ['budget', 'mid', 'frontier', 'reasoning'] } }, description: 'Free model-route preview: cheapest fit + 2 alternatives. Routing intelligence only, not inference.' },
+        vertical_search: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string', maxLength: 200 }, source: { type: 'string', enum: ['sec', 'commoncrawl'] }, form: { type: 'string', maxLength: 12 }, limit: { type: 'integer' } }, description: 'Free vertical-search preview: first 3 SEC/Common Crawl results. Not general web search.' },
+        feed_reader: { type: 'object', additionalProperties: false, required: ['feed_url'], properties: { feed_url: { type: 'string', maxLength: 2048 }, limit: { type: 'integer' } }, description: 'Free feed preview: first 3 items from one public RSS/Atom feed. No platform scraping.' },
+        places_search: { type: 'object', additionalProperties: false, required: ['category'], properties: { category: { type: 'string' }, area: { type: 'string', maxLength: 120 }, lat: { type: 'number' }, lon: { type: 'number' }, radius_m: { type: 'number' }, limit: { type: 'integer' } }, description: 'Free places preview: first 5 OpenStreetMap places.' },
+        site_qa: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048 }, domain: { type: 'string', maxLength: 253 } }, description: 'Free site-QA preview: score + check statuses. Fetch-based, not a cloud browser.' },
+        card_image: { type: 'object', additionalProperties: false, required: ['title'], properties: { template: { type: 'string', enum: ['og', 'chart', 'quote'] }, title: { type: 'string', maxLength: 120 }, subtitle: { type: 'string', maxLength: 160 }, brand: { type: 'string', maxLength: 160 }, background: { type: 'string' }, foreground: { type: 'string' }, accent: { type: 'string' }, data: { type: 'array', description: 'Chart data points (chart template only).', items: { type: 'object', description: 'One chart data point.', properties: { label: { type: 'string', description: 'Bar label.' }, value: { type: 'number', description: 'Bar value.' } } } } }, description: 'Free card-image preview: 600x315 programmatic SVG. Not AI generation.' },
         leads: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['email'], additionalProperties: false, description: 'One lead: email required, name and company_name optional.', properties: { email: { type: 'string', maxLength: 254, description: 'Lead email address.' }, name: { type: 'string', maxLength: 200, description: 'Optional lead name.' }, company_name: { type: 'string', maxLength: 200, description: 'Optional company name.' } } }, description: 'Up to 10 leads for a free qualification preview (verdict/segment/score only; the paid qualify_leads operation adds company enrichment and the ready-to-import CSV). Provide exactly one of emails, domain, or leads.' },
       },
     },
@@ -296,6 +318,15 @@ async function callPublicTool(name, args, ctx) {
         paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })),
       };
     }
+    for (const [key, spec] of Object.entries(NEW_PREVIEWS)) {
+      if (args && typeof args === 'object' && args[key] !== undefined) {
+        const v = spec.validate(args[key]);
+        if (!v.ok) return { ok: false, ...v, charged: false };
+        const out = await spec.run(fetchFn, v.input);
+        if (!out.ok) return { ok: false, preview: true, stored: false, [key]: out, charged: false };
+        return { ok: true, preview: true, stored: false, [key]: spec.truncate(out, v.input), paid_operations: VERIFY_OPERATIONS.map((op) => ({ id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path })) };
+      }
+    }
     if (args && typeof args === 'object' && args.leads !== undefined) {
       const leadValidation = validateLeadsInput(args, { preview: true });
       if (!leadValidation.ok) return { ok: false, ...leadValidation, charged: false };
@@ -347,7 +378,9 @@ async function callPublicTool(name, args, ctx) {
                   ? validateAgentReadinessInput(args ?? {})
                   : verifyOp.id === 'token_safety'
                     ? validateTokenSafetyInput(args ?? {})
-                    : validateVerifyInput(verifyOp.id, args ?? {});
+                    : NEW_PREVIEWS[verifyOp.id]
+                      ? NEW_PREVIEWS[verifyOp.id].validate(args ?? {})
+                      : validateVerifyInput(verifyOp.id, args ?? {});
     if (!validation.ok) return { ok: false, ...validation, charged: false };
     return verifyMcpPaymentInstructions(origin, verifyOp, { active: verifyActive, wallet });
   }

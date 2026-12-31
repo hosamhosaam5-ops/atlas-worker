@@ -40,6 +40,21 @@ import { validateTechStackInput, techStack, truncateTechStackResult } from './te
 import { validateCompanyProfileInput, companyProfile, truncateCompanyProfileResult } from './company.js';
 import { validateAgentReadinessInput, agentReadiness, truncateAgentReadinessResult } from './readiness.js';
 import { validateTokenSafetyInput, tokenSafety, truncateTokenSafetyResult } from './tokensafety.js';
+import { validateModelRouteInput, modelRoute, truncateModelRouteResult } from './modelroute.js';
+import { validateVerticalSearchInput, verticalSearch, truncateVerticalSearchResult } from './verticalsearch.js';
+import { validateFeedInput, feedReader, truncateFeedResult } from './feeds.js';
+import { validatePlacesInput, placesSearch, truncatePlacesResult } from './places.js';
+import { validateSiteQaInput, siteQa, truncateSiteQaResult } from './siteqa.js';
+import { validateCardImageInput, cardImage, truncateCardImageResult } from './cardimage.js';
+
+const NEW_OPS = {
+  model_route: { validate: validateModelRouteInput, run: modelRoute, truncate: truncateModelRouteResult, previewKey: 'model_route' },
+  vertical_search: { validate: validateVerticalSearchInput, run: verticalSearch, truncate: truncateVerticalSearchResult, previewKey: 'vertical_search' },
+  feed_reader: { validate: validateFeedInput, run: feedReader, truncate: truncateFeedResult, previewKey: 'feed_reader' },
+  places_search: { validate: validatePlacesInput, run: placesSearch, truncate: truncatePlacesResult, previewKey: 'places_search' },
+  site_qa: { validate: validateSiteQaInput, run: siteQa, truncate: truncateSiteQaResult, previewKey: 'site_qa' },
+  card_image: { validate: validateCardImageInput, run: cardImage, truncate: truncateCardImageResult, previewKey: 'card_image' },
+};
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -83,7 +98,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}}, {"model_route":{"task":"extraction"}}, {"vertical_search":{"query":"...","source":"sec"}}, {"feed_reader":{"feed_url":"https://..."}}, {"places_search":{"category":"restaurant","area":"Riyadh"}}, {"site_qa":{"domain":"acme.com"}}, or {"card_image":{"title":"..."}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -169,6 +184,15 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
       paid_operations: paidHintOps,
     });
   }
+  for (const spec of Object.values(NEW_OPS)) {
+    if (body && typeof body === 'object' && !Array.isArray(body) && body[spec.previewKey] !== undefined) {
+      const v = spec.validate(body[spec.previewKey]);
+      if (!v.ok) return json({ ok: false, ...v, charged: false }, 400);
+      const out = await spec.run(fetchFn, v.input);
+      if (!out.ok) return json({ ok: false, preview: true, stored: false, [spec.previewKey]: out, paid_operations: paidHintOps }, 422);
+      return json({ ok: true, preview: true, stored: false, [spec.previewKey]: spec.truncate(out, v.input), paid_operations: paidHintOps });
+    }
+  }
   if (body && typeof body === 'object' && !Array.isArray(body) && body.leads !== undefined) {
     const leadValidation = validateLeadsInput(body, { preview: true });
     if (!leadValidation.ok) return json({ ok: false, ...leadValidation, charged: false }, 400);
@@ -218,6 +242,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'company_profile') return companyProfile(fetchFn, input);
   if (operation.id === 'agent_readiness') return agentReadiness(fetchFn, input);
   if (operation.id === 'token_safety') return tokenSafety(fetchFn, input);
+  if (NEW_OPS[operation.id]) return NEW_OPS[operation.id].run(fetchFn, input);
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -234,6 +259,12 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'company_profile') return { operation: operation.id, found: result.found === true, sec_matched: result.match?.sec_matched === true, gleif_matched: result.match?.gleif_matched === true };
   if (operation.id === 'agent_readiness') return { operation: operation.id, score: result.score, grade: result.grade, checks_unknown: result.score_breakdown?.checks_unknown ?? 0 };
   if (operation.id === 'token_safety') return { operation: operation.id, verdict: result.verdict, score: result.score };
+  if (operation.id === 'model_route') return { operation: operation.id, task: result.task, recommended: result.recommendation?.model ?? null };
+  if (operation.id === 'vertical_search') return { operation: operation.id, source: result.source, result_count: result.result_count ?? 0 };
+  if (operation.id === 'feed_reader') return { operation: operation.id, format: result.format, item_count: result.item_count ?? 0 };
+  if (operation.id === 'places_search') return { operation: operation.id, category: result.category, result_count: result.result_count ?? 0 };
+  if (operation.id === 'site_qa') return { operation: operation.id, score: result.score, grade: result.grade, broken_links: result.link_sample?.broken_count ?? 0 };
+  if (operation.id === 'card_image') return { operation: operation.id, template: result.template, format: result.format };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -358,7 +389,9 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
                 ? validateAgentReadinessInput(body)
                 : operation.id === 'token_safety'
                   ? validateTokenSafetyInput(body)
-                  : validateVerifyInput(operation.id, body);
+                  : NEW_OPS[operation.id]
+                    ? NEW_OPS[operation.id].validate(body)
+                    : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
   }
@@ -369,7 +402,7 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   // above, so unpaid callers cannot force fetch work; the result is
   // delivered after settlement without refetching.
   let preflightResult = null;
-  if (operation.id === 'extract_markdown' || operation.id === 'tech_stack' || operation.id === 'company_profile' || operation.id === 'agent_readiness' || operation.id === 'token_safety') {
+  if (operation.id === 'extract_markdown' || operation.id === 'tech_stack' || operation.id === 'company_profile' || operation.id === 'agent_readiness' || operation.id === 'token_safety' || NEW_OPS[operation.id]) {
     preflightResult = operation.id === 'extract_markdown'
       ? await extractMarkdown(fetchFn, validation.input)
       : operation.id === 'tech_stack'
@@ -378,7 +411,9 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
           ? await companyProfile(fetchFn, validation.input)
           : operation.id === 'token_safety'
             ? await tokenSafety(fetchFn, validation.input)
-            : await agentReadiness(fetchFn, validation.input);
+            : NEW_OPS[operation.id]
+              ? await NEW_OPS[operation.id].run(fetchFn, validation.input)
+              : await agentReadiness(fetchFn, validation.input);
     if (!preflightResult.ok) {
       return json({ ok: false, ...preflightResult, charged: false, operation_id: operation.id }, 422);
     }
