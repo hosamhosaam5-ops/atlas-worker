@@ -84,3 +84,5 @@ Production rollout for PR #347 AgentX signing card on /sign-sarnai: deploy merge
 
 
 CEO offer-title deploy 2026-12-31: deploy merged main (PR #349 /offer title leads with Lead Qualification) after full test suite; verify /health git_sha equals GITHUB_SHA and /offer title contains Lead Qualification. No pricing/payment/wallet/data change.
+
+CEO trust-signal deploy 2026-12-31: deploy merged main (PR #351 honest on-chain settlement trust signal on /offer, tester/scout payments, BaseScan link) after CI; verify /health git_sha equals GITHUB_SHA and /offer contains the settlement line. No pricing/payment/wallet/data change.
