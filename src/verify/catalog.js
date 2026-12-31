@@ -352,7 +352,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     price_usdc: 0.003,
     price_source: 'X402_PLACES_SEARCH',
     paid: true,
-    summary: 'Local places by category and area (or lat/lon + radius) from public OpenStreetMap data via Nominatim + Overpass: name, coordinates, address, opening hours, website, cuisine where mapped, with OSM attribution. Coverage depends on local mapping; missing data is unknown, never invented. Failed upstream reads run before settlement and are never charged',
+    summary: 'Local places by category and area (or lat/lon + radius) from public OpenStreetMap data via Nominatim: name, coordinates, address, opening hours, website, cuisine where mapped, with OSM attribution. Coverage depends on local mapping; missing data is unknown, never invented. Failed upstream reads run before settlement and are never charged',
     request_example: { category: 'restaurant', area: 'Riyadh', radius_m: 3000, limit: 20 },
     input_schema: {
       type: 'object', required: ['category'], additionalProperties: false,
