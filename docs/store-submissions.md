@@ -184,3 +184,33 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   from SEC EDGAR + GLEIF LEI registries, every field source-linked.
   0.004 USDC/company via x402, free preview, not-found free, no
   signup."
+
+## Agent-readiness audit (added 2026-12-31, cycle 122 product #7)
+
+- Operation: `agent_readiness`, POST /v1/agent/readiness, 0.003
+  USDC/site via x402 on Base (below Agent Reader agent-ready $0.004
+  and ApexSEO crawler audit $0.01). MCP tool `atlas_agent_readiness`
+  returns payment instructions; free preview via POST /v1/preview
+  {"agent_readiness":{"domain":"acme.com"}} or atlas_verify_preview
+  (score/grade, per-check status, top 3 fix titles).
+- Input: {url:"https://acme.com"} or {domain:"acme.com"} (exactly one).
+- Output: 0-100 score + grade with per-check evidence for llms.txt
+  presence/validity, robots.txt rules for 10 AI crawlers (GPTBot,
+  OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot,
+  Google-Extended, CCBot, Applebot-Extended, Meta-ExternalAgent,
+  Amazonbot), sitemap, JSON-LD/schema types, OpenAPI discovery, MCP
+  discovery, x402 discovery, A2A agent card, meta/Open Graph,
+  canonical, HTTPS - plus prioritized paste-ready fix snippets.
+- Honest limits: public signals only, no JavaScript rendering;
+  unreadable checks are unknown and excluded from the score, never
+  invented; SPA HTML fallbacks at discovery paths count as absent;
+  robots.txt honoured for the homepage fetch; SSRF-guarded. The score
+  measures published discovery signals only - no ranking, citation,
+  traffic, or revenue promise. Unreadable sites run before settlement
+  and are never charged. New-endpoint registration on 402index/SarnAI
+  needs the founder claim/signing step - not submitted detached.
+- Listing copy: "ATLAS Agent Readiness - audit llms.txt, AI-crawler
+  robots rules, sitemap, schema, and OpenAPI/MCP/x402/A2A discovery
+  for one public site, 0-100 score with evidence and paste-ready
+  fixes. 0.003 USDC/site via x402, free preview, unreadable sites
+  free, no signup, no ranking promise."
