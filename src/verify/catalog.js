@@ -139,7 +139,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     id: 'hiring_signals',
     openapi_get_summary: 'Company Hiring Signals API by ATLAS — open roles from public Greenhouse/Lever/Ashby boards (0.004 USDC, x402 Base)',
     service_name: 'ATLAS Hiring Signals',
-    tags: ['hiring-signals', 'job-board', 'greenhouse', 'lever', 'ashby', 'intent-data', 'lead-generation'],
+    tags: ['hiring-signals', 'job-board', 'intent-data', 'lead-generation', 'ats'],
     path: '/v1/hiring/signals',
     method: 'POST',
     price_usdc: 0.004,
