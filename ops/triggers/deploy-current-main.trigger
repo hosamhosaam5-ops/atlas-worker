@@ -93,3 +93,5 @@ CEO cycle 122 domain-trust deploy 2026-12-31: deploy merged main (PR #355 domain
 CEO domain-trust 402 fix deploy 2026-12-31: deploy merged main (PR #357 btoa-safe summary) after CI; verify /health git_sha equals GITHUB_SHA and GET /v1/domain/trust returns 402 at 4000 base units payTo E8fb.
 
 CEO cycle 122 extract-markdown deploy 2026-12-31: deploy merged main (PR #359 extract_markdown 0.0015 USDC/page, robots-aware SSRF-safe URL-to-Markdown + free extract preview + MCP atlas_extract_markdown) after CI; verify /health git_sha equals GITHUB_SHA, GET /v1/extract/markdown returns 402 at 1500 base units payTo E8fb, free preview extract works. No migration, no wallet/existing-price change, inputs/content not stored.
+
+CEO cycle 122 tech-stack deploy 2026-12-31: deploy merged main (PR #361 tech_stack 0.0012 USDC/site, own signatures on public HTML/headers/cookie names/DNS with evidence+confidence + free tech_stack preview + MCP atlas_tech_stack) after CI; verify /health git_sha equals GITHUB_SHA, GET /v1/tech/stack returns 402 at 1200 base units payTo E8fb, free preview tech_stack works. No migration, no wallet/existing-price change, inputs/content not stored.
