@@ -190,6 +190,26 @@ export const VERIFY_OPERATIONS = Object.freeze([
       properties: { url: { type: 'string', format: 'uri', maxLength: 2048, examples: ['https://example.org/article'], description: 'One public http/https URL (ports 80/443, no credentials). Private/loopback/metadata hosts are blocked; robots.txt is honoured.' } },
     },
   }),
+  Object.freeze({
+    id: 'tech_stack',
+    openapi_get_summary: 'Website Tech Stack Detection API by ATLAS - detect Shopify/WordPress/Stripe/analytics/frameworks with evidence (0.0012 USDC, x402 Base; failed reads free)',
+    service_name: 'ATLAS Tech Stack',
+    tags: ['tech-stack-detection', 'website-technology', 'shopify-detection', 'wordpress-detection', 'lead-qualification'],
+    path: '/v1/tech/stack',
+    method: 'POST',
+    price_usdc: 0.0012,
+    price_source: 'X402_TECH_STACK',
+    paid: true,
+    summary: 'Detect the technologies one public site visibly uses from its public HTML, response headers, cookie names, and public DNS: ecommerce/CMS (Shopify, WordPress, WooCommerce, Webflow, Wix), payments (Stripe, PayPal), analytics/marketing (Google Analytics, GTM, Meta Pixel, HubSpot, Intercom), frameworks (Next.js, React, Vue, Angular), Tailwind/Bootstrap, CDN/hosting (Cloudflare, Vercel, Netlify), and email/DNS providers. Own signature rules; every detection carries evidence snippets and a confidence score, never guessed; a successful read with zero matches is an honest empty result. robots.txt honoured, SSRF-guarded, no JavaScript rendering; failed, blocked, or robots-disallowed reads are refused before settlement and never charged',
+    request_example: { domain: 'acme.com' },
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        url: { type: 'string', format: 'uri', maxLength: 2048, examples: ['https://acme.com'], description: 'One public http/https site URL (ports 80/443, no credentials). Send url or domain, not both. Private/loopback/metadata hosts are blocked; robots.txt is honoured.' },
+        domain: { type: 'string', maxLength: 253, examples: ['acme.com'], description: 'Site domain (e.g. acme.com); https://<domain>/ is inspected. Send url or domain, not both.' },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -198,7 +218,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), or 1 public page Markdown extract (first 2000 chars + metadata), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -361,6 +381,7 @@ export function verifyAgentSkill(origin) {
       'Qualify this 80-lead list: verify, dedupe, segment ready/review/suppress, enrich companies, return the ready-to-import CSV (0.99 USDC).',
       'Hiring signal for stripe: open roles, departments, and posting velocity from its public ATS board (0.004 USDC).',
       'Domain trust audit for acme.com: SPF/DMARC/DKIM/MX/TLS posture score with fixes (0.004 USDC).',
+      'Tech stack for acme.com: Shopify/Stripe/analytics/framework detections with evidence and confidence (0.0012 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -385,6 +406,8 @@ export function verifyOpenApiPaths(origin, wallet) {
                 domain: { type: 'string' },
                 hiring: { type: 'object', additionalProperties: false, properties: { company: { type: 'string' }, domain: { type: 'string' }, ats: { type: 'string', enum: ['greenhouse', 'lever', 'ashby'] } }, description: 'Free hiring-signal preview for 1 company: open-role count, departments, velocity, 3 newest titles.' },
                 trust: { type: 'object', additionalProperties: false, required: ['domain'], properties: { domain: { type: 'string' } }, description: 'Free domain-trust preview for 1 domain: score, grade, per-check status, top 3 fixes.' },
+                extract: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string' } }, description: 'Free page-extract preview for 1 public URL: first 2000 Markdown chars + metadata.' },
+                tech_stack: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free tech-stack preview for 1 site: first 5 detections (name/category/confidence). Send url or domain.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
