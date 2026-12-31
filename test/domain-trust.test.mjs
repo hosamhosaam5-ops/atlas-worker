@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateTrustInput, domainTrustAudit, truncateTrustResult } from '../src/verify/trust.js';
-import { verifyOperationByPath } from '../src/verify/catalog.js';
+import { verifyOperationByPath, VERIFY_OPERATIONS, verifyRequirements } from '../src/verify/catalog.js';
 
 const NOW = Date.parse('2026-12-31T00:00:00Z');
 
@@ -102,4 +102,10 @@ test('upstream failure is unknown and excluded, never invented', async () => {
   assert.equal(r.grade, 'unknown');
   assert.ok(r.breakdown.every((p) => p.status === 'unknown'));
   assert.match(r.coverage, /0\/100/);
+});
+
+test('every operation 402 challenge is btoa-safe (Latin-1 only)', () => {
+  for (const op of VERIFY_OPERATIONS) {
+    assert.doesNotThrow(() => btoa(JSON.stringify(verifyRequirements('https://example.com', op, '0x8c2Afa56FC7474C9902f7bBf43eABe642C06E8fb'))), op.id);
+  }
 });
