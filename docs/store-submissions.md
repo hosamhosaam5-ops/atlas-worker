@@ -129,3 +129,30 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   URL for research/RAG agents: main content, absolute links, metadata,
   robots-aware and SSRF-safe. 0.0015 USDC/page via x402, free preview,
   failed reads free, no signup."
+
+## Website tech-stack detection (added 2026-12-31, cycle 122 product #6)
+
+- Operation: `tech_stack`, POST /v1/tech/stack, 0.0012 USDC/site via
+  x402 on Base (below Apify detectors $1.50-$2.88/1,000 sites and
+  BuiltWith PAYG $49.50/1,000). MCP tool `atlas_tech_stack` returns
+  payment instructions; free preview via POST /v1/preview
+  {"tech_stack":{"domain":"acme.com"}} or atlas_verify_preview
+  (first 5 detections).
+- Input: {url:"https://acme.com"} or {domain:"acme.com"} (exactly one).
+- Output: detections grouped by category (ecommerce/CMS, payments,
+  analytics/marketing, support, framework, css, cdn/hosting, email/dns)
+  with per-detection evidence snippets (source: html/header/cookie
+  name/DNS), confidence label + score, sources checked, robots verdict.
+- Honest limits: own signature rules on public HTML/headers/cookie
+  names/public DNS only; no JavaScript rendering, so JS-injected tools
+  can be missed and absence is not proof of non-use; robots.txt
+  honoured, SSRF-guarded; evidence snippets redacted, cookie values
+  never read; a successful read with zero matches is an honest empty
+  result. Failed, blocked, or robots-disallowed reads run before
+  settlement and are never charged. New-endpoint registration on
+  402index/SarnAI needs the founder claim/signing step — not submitted
+  detached.
+- Listing copy: "ATLAS Tech Stack — detect Shopify/WordPress/Stripe/
+  analytics/frameworks on one public site, every detection with
+  evidence and confidence. 0.0012 USDC/site via x402, free preview,
+  failed reads free, no signup."

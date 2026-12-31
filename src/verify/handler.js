@@ -36,6 +36,7 @@ import { validateLeadsInput, qualifyLeads } from './leads.js';
 import { validateHiringInput, hiringSignals, truncateHiringResult } from './hiring.js';
 import { validateTrustInput, domainTrustAudit, truncateTrustResult } from './trust.js';
 import { validateExtractInput, extractMarkdown, truncateExtractResult } from './extract.js';
+import { validateTechStackInput, techStack, truncateTechStackResult } from './techstack.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -79,7 +80,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -119,6 +120,17 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
     return json({
       ok: true, preview: true, stored: false,
       extract: truncateExtractResult(extracted),
+      paid_operations: paidHintOps,
+    });
+  }
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.tech_stack !== undefined) {
+    const techValidation = validateTechStackInput(body.tech_stack);
+    if (!techValidation.ok) return json({ ok: false, ...techValidation, charged: false }, 400);
+    const stack = await techStack(fetchFn, techValidation.input);
+    if (!stack.ok) return json({ ok: false, preview: true, stored: false, tech_stack: stack, paid_operations: paidHintOps }, 422);
+    return json({
+      ok: true, preview: true, stored: false,
+      tech_stack: truncateTechStackResult(stack),
       paid_operations: paidHintOps,
     });
   }
@@ -167,6 +179,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'hiring_signals') return hiringSignals(fetchFn, input);
   if (operation.id === 'domain_trust_audit') return domainTrustAudit(fetchFn, input);
   if (operation.id === 'extract_markdown') return extractMarkdown(fetchFn, input);
+  if (operation.id === 'tech_stack') return techStack(fetchFn, input);
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -179,6 +192,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'hiring_signals') return { operation: operation.id, found: result.found, open_roles: result.open_roles ?? 0, ats: result.ats ?? null };
   if (operation.id === 'domain_trust_audit') return { operation: operation.id, found: result.found, score: result.score, grade: result.grade };
   if (operation.id === 'extract_markdown') return { operation: operation.id, word_count: result.word_count ?? 0, link_count: result.link_count ?? 0 };
+  if (operation.id === 'tech_stack') return { operation: operation.id, detection_count: result.detection_count ?? 0 };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -295,19 +309,23 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
         ? validateTrustInput(body)
         : operation.id === 'extract_markdown'
           ? validateExtractInput(body)
-          : validateVerifyInput(operation.id, body);
+          : operation.id === 'tech_stack'
+            ? validateTechStackInput(body)
+            : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
   }
 
-  // extract_markdown: run the extraction BEFORE settlement so a failed,
+  // extract_markdown / tech_stack: run the read BEFORE settlement so a failed,
   // blocked, robots-disallowed, or empty read is never charged (cycle
   // 122 product #3 contract). The payment signature was already checked
   // above, so unpaid callers cannot force fetch work; the result is
   // delivered after settlement without refetching.
   let preflightResult = null;
-  if (operation.id === 'extract_markdown') {
-    preflightResult = await extractMarkdown(fetchFn, validation.input);
+  if (operation.id === 'extract_markdown' || operation.id === 'tech_stack') {
+    preflightResult = operation.id === 'extract_markdown'
+      ? await extractMarkdown(fetchFn, validation.input)
+      : await techStack(fetchFn, validation.input);
     if (!preflightResult.ok) {
       return json({ ok: false, ...preflightResult, charged: false, operation_id: operation.id }, 422);
     }

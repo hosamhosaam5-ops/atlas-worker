@@ -213,7 +213,11 @@ async function fetchPage(fetchFn, startUrl) {
       return { ok: false, error: 'UNSUPPORTED_CONTENT_TYPE', detail: 'Content-Type ' + contentType + ' is not HTML or text.', status: res.status, final_url: current, chain };
     }
     const { text, truncated, bytes } = await readBodyCapped(res, EXTRACT_LIMITS.max_bytes);
-    return { ok: true, status: res.status, final_url: current, chain, content_type: contentType || 'text/html', html: text, truncated, bytes };
+    const headers = {};
+    try {
+      for (const [k, v] of res.headers.entries()) headers[String(k).toLowerCase()] = String(v);
+    } catch { /* headers unavailable in some test doubles */ }
+    return { ok: true, status: res.status, final_url: current, chain, content_type: contentType || 'text/html', html: text, truncated, bytes, headers };
   }
   return { ok: false, error: 'TOO_MANY_REDIRECTS', final_url: current, chain };
 }
@@ -401,6 +405,32 @@ export function extractMetadata(html) {
       return null;
     })(),
   };
+}
+
+// Shared public-page fetcher for sibling products (tech-stack detection,
+// agent-readiness): same robots + SSRF + redirect + size/time contract as
+// extraction. Returns { ok:false, error, charged:false, robots, ... } on
+// any failed/blocked/robots-disallowed read so callers can refuse before
+// settlement; on success the raw HTML plus response headers.
+export async function fetchPublicHtml(fetchFn, urlString) {
+  const url = new URL(urlString);
+  const robots = await checkRobots(fetchFn, url);
+  if (!robots.allowed) {
+    return {
+      ok: false, error: 'ROBOTS_DISALLOWED', charged: false, url: urlString, robots,
+      message: 'robots.txt disallows ATLAS-Extract for this path (' + (robots.matched_rule || robots.status) + '). The page was not fetched and nothing was charged.',
+    };
+  }
+  const page = await fetchPage(fetchFn, urlString);
+  if (!page.ok) {
+    return {
+      ok: false, error: page.error, charged: false, url: urlString,
+      final_url: page.final_url, status: page.status ?? null,
+      redirect_chain: page.chain, robots,
+      message: (page.detail || 'The page could not be fetched.') + ' Nothing was charged.',
+    };
+  }
+  return { ...page, url: urlString, robots };
 }
 
 const LOGIN_WALL_RE = /(sign in to continue|log in to continue|please log in|please sign in|subscribe to continue|subscribe to read|create an account to continue|you must be logged in)/i;
