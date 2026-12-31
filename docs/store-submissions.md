@@ -156,3 +156,31 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   analytics/frameworks on one public site, every detection with
   evidence and confidence. 0.0012 USDC/site via x402, free preview,
   failed reads free, no signup."
+
+## Verified company profile (added 2026-12-31, cycle 122 product #5)
+
+- Operation: `company_profile`, POST /v1/company/profile, 0.004
+  USDC/company via x402 on Base (company-profile enrichment comparables
+  $0.003-$0.12/call, median lead-enrichment call $0.05 on x402-list).
+  MCP tool `atlas_company_profile` returns payment instructions; free
+  preview via POST /v1/preview {"company_profile":{"ticker":"AAPL"}}
+  or atlas_verify_preview (identity fields).
+- Input: any of {company_name, domain, ticker, lei} (at least one).
+- Output: legal name, tickers/exchanges, CIK, LEI + registration/entity
+  status, jurisdiction, headquarters/legal address (company-level
+  only), SIC/industry, incorporation and LEI registration dates,
+  former names, website when published, latest filings — every field
+  with source, source URL, and fetched_at; honest nulls; unverified
+  Wikidata block on exact-label match.
+- Honest limits: public registries only (SEC EDGAR + GLEIF LEI);
+  coverage strongest for US-listed and LEI-registered companies;
+  private companies without an LEI honestly return not_found; exact
+  registry-name matching only, same-name entities return ambiguous
+  with candidates. Not-found, ambiguous, and upstream-failure reads
+  run before settlement and are never charged. New-endpoint
+  registration on 402index/SarnAI needs the founder claim/signing
+  step — not submitted detached.
+- Listing copy: "ATLAS Company Profile — verified company profile
+  from SEC EDGAR + GLEIF LEI registries, every field source-linked.
+  0.004 USDC/company via x402, free preview, not-found free, no
+  signup."
