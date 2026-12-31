@@ -33,6 +33,7 @@ import {
   enrichCompany, truncateEmailResult, truncateDomainProfile,
 } from './engine.js';
 import { validateLeadsInput, qualifyLeads } from './leads.js';
+import { validateHiringInput, hiringSignals, truncateHiringResult } from './hiring.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -76,7 +77,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, or {"leads":[{"email":"a@b.com"}, ...up to 10]} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, or {"hiring":{"company":"stripe"}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -88,6 +89,16 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   const paidHintOps = VERIFY_OPERATIONS.map((op) => ({
     id: op.id, price_usdc: op.price_usdc, endpoint: origin + op.path,
   }));
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.hiring !== undefined) {
+    const hiringValidation = validateHiringInput(body.hiring);
+    if (!hiringValidation.ok) return json({ ok: false, ...hiringValidation, charged: false }, 400);
+    const signal = await hiringSignals(fetchFn, hiringValidation.input);
+    return json({
+      ok: true, preview: true, stored: false,
+      hiring: truncateHiringResult(signal),
+      paid_operations: paidHintOps,
+    });
+  }
   if (body && typeof body === 'object' && !Array.isArray(body) && body.leads !== undefined) {
     const leadValidation = validateLeadsInput(body, { preview: true });
     if (!leadValidation.ok) return json({ ok: false, ...leadValidation, charged: false }, 400);
@@ -130,6 +141,7 @@ async function executeOperation(fetchFn, operation, input) {
   if (operation.id === 'verify_domain') return verifyDomain(fetchFn, input.domain);
   if (operation.id === 'enrich_company') return enrichCompany(fetchFn, input.domain, { companyName: input.company_name });
   if (operation.id === 'qualify_leads') return qualifyLeads(fetchFn, input.leads, { enrich: true });
+  if (operation.id === 'hiring_signals') return hiringSignals(fetchFn, input);
   throw new Error('UNKNOWN_OPERATION');
 }
 
@@ -139,6 +151,7 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'verify_email') return { operation: operation.id, verdict: result.verdict };
   if (operation.id === 'verify_domain') return { operation: operation.id, mail_readiness: result.mail_readiness };
   if (operation.id === 'qualify_leads') return { operation: operation.id, ...result.summary };
+  if (operation.id === 'hiring_signals') return { operation: operation.id, found: result.found, open_roles: result.open_roles ?? 0, ats: result.ats ?? null };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 
@@ -249,7 +262,9 @@ export async function handleVerifyPaid(request, env, operation, { fetchFn = fetc
   if (errorResponse) return errorResponse;
   const validation = operation.id === 'qualify_leads'
     ? validateLeadsInput(body)
-    : validateVerifyInput(operation.id, body);
+    : operation.id === 'hiring_signals'
+      ? validateHiringInput(body)
+      : validateVerifyInput(operation.id, body);
   if (!validation.ok) {
     return json({ ok: false, ...validation, charged: false, operation_id: operation.id }, 400);
   }
