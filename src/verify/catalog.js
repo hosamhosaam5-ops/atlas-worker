@@ -166,7 +166,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     price_usdc: 0.004,
     price_source: 'X402_DOMAIN_TRUST_AUDIT',
     paid: true,
-    summary: 'One-call domain/email-auth trust audit from public sources: MX, SPF policy, DMARC policy, DKIM common selectors, HTTPS + HTTP redirect, security headers, CT-log certificate expiry, RDAP age/registrar — 0-100 score with per-check evidence and plain fix recommendations. Unknown lookups excluded from score, never invented; posture check, not a deliverability guarantee',
+    summary: 'One-call domain/email-auth trust audit from public sources: MX, SPF policy, DMARC policy, DKIM common selectors, HTTPS + HTTP redirect, security headers, CT-log certificate expiry, RDAP age/registrar - 0-100 score with per-check evidence and plain fix recommendations. Unknown lookups excluded from score, never invented; posture check, not a deliverability guarantee',
     request_example: { domain: 'acme.com' },
     input_schema: {
       type: 'object', required: ['domain'], additionalProperties: false,
