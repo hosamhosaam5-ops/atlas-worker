@@ -214,3 +214,36 @@ separate explicit founder decision), CONNSKILL/nohumans (paid listing).
   for one public site, 0-100 score with evidence and paste-ready
   fixes. 0.003 USDC/site via x402, free preview, unreadable sites
   free, no signup, no ranking promise."
+
+## Token & wallet safety check (added 2026-12-31, cycle 122 product #2)
+
+- Operation: `token_safety`, POST /v1/token/safety, 0.008 USDC/check
+  via x402 on Base (below Grey Ridge token report $0.01 and Delynith
+  token-risk $0.01; AX1 token verdict $0.02). MCP tool
+  `atlas_token_safety` returns payment instructions; free preview via
+  POST /v1/preview {"token_safety":{"token_address":"0x..."}} or
+  atlas_verify_preview (verdict, score, top reasons, first checks).
+- Input: {token_address:"0x..."} and/or {wallet_address:"0x..."} on
+  Base (address+kind alias accepted).
+- Output: SAFE/CAUTION/AVOID heuristic verdict + score + reasons +
+  per-check evidence: ERC-20 name/symbol/decimals/totalSupply, owner
+  and renounce state, EIP-1967/custom proxy detection with
+  implementation address, bytecode selector scan (mint, pause,
+  blacklist, fee/limit setters, proxy upgrade, withdraw/rescue),
+  paused state, source verification (Sourcify + Blockscout), holder
+  concentration when a public no-key API answers. Wallet mode: EOA
+  vs contract, tx count, ETH/USDC balances, token balance.
+- Honest limits: public Base RPC + Sourcify/Blockscout + own selector
+  scan only; selector presence does not prove reachability or access
+  control; holder concentration is unknown when no public API
+  answers and liquidity is not measured; a centrally controlled
+  token (upgradeable proxy, live owner, mint/pause/blacklist) scores
+  CAUTION even when well known. Heuristic only - not financial
+  advice, never a safety guarantee. Invalid addresses, non-contract
+  token addresses, and failed upstream reads run before settlement
+  and are never charged. New-endpoint registration on 402index/SarnAI
+  needs the founder claim/signing step - not submitted detached.
+- Listing copy: "ATLAS Token Safety - Base token and wallet pre-trade
+  SAFE/CAUTION/AVOID verdict with owner/proxy/mint/blacklist evidence.
+  0.008 USDC/check via x402, free preview, invalid reads free, no
+  signup, not financial advice."

@@ -252,6 +252,28 @@ export const VERIFY_OPERATIONS = Object.freeze([
       },
     },
   }),
+  Object.freeze({
+    id: 'token_safety',
+    openapi_get_summary: 'Token Safety Check API by ATLAS - Base token and wallet pre-trade verdict SAFE/CAUTION/AVOID with evidence (0.008 USDC, x402 Base; invalid reads free)',
+    service_name: 'ATLAS Token Safety',
+    tags: ['token-safety', 'wallet-check', 'base', 'defi-risk', 'contract-audit'],
+    path: '/v1/token/safety',
+    method: 'POST',
+    price_usdc: 0.008,
+    price_source: 'X402_TOKEN_SAFETY',
+    paid: true,
+    summary: 'Pre-trade safety check for one Base token contract and/or wallet address from public data only: ERC-20 name/symbol/decimals/totalSupply, owner and renounce state, EIP-1967 and custom proxy detection with implementation address, bytecode selector scan for mint, pause, blacklist, fee/limit setters, proxy upgrade and withdraw/rescue functions, paused state, source verification via Sourcify and Blockscout, and holder concentration when a public no-key API answers (otherwise honest unknown; liquidity not measured). Wallet mode reports EOA vs contract, transaction count, and ETH/USDC balances. Returns SAFE/CAUTION/AVOID heuristic verdict with score, reasons, and per-check evidence. Not financial advice and never a safety guarantee; a centrally controlled token scores CAUTION even when well known. Invalid addresses, non-contract token addresses, and failed upstream reads run before settlement and are never charged',
+    request_example: { token_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' },
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        token_address: { type: 'string', maxLength: 42, examples: ['0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'], description: 'Base token contract address (0x + 40 hex). Send token_address and/or wallet_address.' },
+        wallet_address: { type: 'string', maxLength: 42, description: 'Base wallet address (0x + 40 hex) for EOA/contract, tx count, ETH/USDC balance, and token balance when token_address is also sent.' },
+        address: { type: 'string', maxLength: 42, description: 'Alias for token_address (default) or wallet_address with kind. Do not combine with token_address/wallet_address.' },
+        kind: { type: 'string', enum: ['token', 'wallet'], description: 'With address only: treat address as token (default) or wallet.' },
+      },
+    },
+  }),
 ]);
 
 export const VERIFY_PREVIEW = Object.freeze({
@@ -260,7 +282,7 @@ export const VERIFY_PREVIEW = Object.freeze({
   method: 'POST',
   price_usdc: 0,
   paid: false,
-  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (score/grade, per-check status, top 3 fix titles), truncated evidence, nothing stored, rate-limited',
+  summary: 'Free preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no enrichment), 1 company hiring signal (counts/departments/velocity), 1 domain trust score (grade + check status + top fixes), 1 public page Markdown extract (first 2000 chars + metadata), or 1 site tech-stack detection (first 5 detections), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (score/grade, per-check status, top 3 fix titles), or 1 Base token/wallet safety check (verdict, score, top reasons), truncated evidence, nothing stored, rate-limited',
   request_example: { emails: ['jane@acme.com', 'info@acme.com'] },
 });
 
@@ -426,6 +448,7 @@ export function verifyAgentSkill(origin) {
       'Tech stack for acme.com: Shopify/Stripe/analytics/framework detections with evidence and confidence (0.0012 USDC).',
       'Verified company profile for AAPL: legal name, CIK, LEI status, jurisdiction, SIC, latest filings, every field source-linked (0.004 USDC).',
       'Agent-readiness audit for acme.com: llms.txt, AI crawlers, MCP/x402/OpenAPI/A2A discovery, schema score with paste-ready fixes (0.003 USDC).',
+      'Token safety check for a Base token contract: SAFE/CAUTION/AVOID verdict with owner/proxy/mint/blacklist evidence (0.008 USDC).',
     ],
     inputModes: ['application/json'],
     outputModes: ['application/json'],
@@ -454,6 +477,7 @@ export function verifyOpenApiPaths(origin, wallet) {
                 tech_stack: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free tech-stack preview for 1 site: first 5 detections (name/category/confidence). Send url or domain.' },
                 company_profile: { type: 'object', additionalProperties: false, properties: { company_name: { type: 'string' }, domain: { type: 'string' }, ticker: { type: 'string' }, lei: { type: 'string' } }, description: 'Free verified company-profile preview for 1 company: identity fields from SEC EDGAR/GLEIF. Send at least one of company_name, domain, ticker, lei.' },
                 agent_readiness: { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, domain: { type: 'string' } }, description: 'Free agent-readiness preview for 1 site: score/grade, per-check status, top 3 fix titles. Send url or domain.' },
+                token_safety: { type: 'object', additionalProperties: false, properties: { token_address: { type: 'string' }, wallet_address: { type: 'string' }, address: { type: 'string' }, kind: { type: 'string', enum: ['token', 'wallet'] } }, description: 'Free Base token/wallet safety preview: verdict, score, top reasons, first check statuses. Send token_address and/or wallet_address. Heuristic only, not financial advice.' },
                 leads: { type: 'array', maxItems: 10, items: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, name: { type: 'string' }, company_name: { type: 'string' } } }, description: 'Free lead-qualification preview: verdict/segment/score per lead, no company enrichment, no CSV.' },
               },
             },
