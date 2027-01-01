@@ -485,7 +485,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     price_source: 'X402_ARABIC_TEXT',
     paid: true,
     summary: 'Analyze Arabic text (50-20,000 chars) in one call: extractive summary of verbatim source sentences ranked by term frequency and position, top keywords, category classification (technology, business, sports, health, education, politics, culture, religion, weather, real estate) with scores, and lexicon sentiment with matched words, plus reading stats. Extractive and rule-based: sentences are copied unchanged, no LLM generation or translation. Non-Arabic text is refused before settlement and never charged. Inputs are not stored',
-    request_example: { text: 'أعلنت شركة تقنية سعودية إطلاق منصة ذكاء اصطناعي جديدة لخدمة المتاجر الإلكترونية. وتساعد المنصة التجار على تحليل المبيعات وتوقع الطلب بدقة عالية. وقال الرئيس التنفيذي إن الإطلاق حقق نجاحا كبيرا ورضا واسعا من العملاء.', max_sentences: 2 },
+    request_example: { text: '<Arabic text, 50-20000 chars>', max_sentences: 2 },
     input_schema: {
       type: 'object', required: ['text'], additionalProperties: false,
       properties: {
