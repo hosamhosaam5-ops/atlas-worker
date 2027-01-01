@@ -46,6 +46,10 @@ import { validateFeedInput, feedReader, truncateFeedResult } from './feeds.js';
 import { validatePlacesInput, placesSearch, truncatePlacesResult } from './places.js';
 import { validateSiteQaInput, siteQa, truncateSiteQaResult } from './siteqa.js';
 import { validateCardImageInput, cardImage, truncateCardImageResult } from './cardimage.js';
+import { validateLinkSafetyInput, linkSafety, truncateLinkSafetyResult } from './linksafety.js';
+import { validateDocExtractInput, docExtract, truncateDocExtractResult } from './docextract.js';
+import { validatePageWatchInput, pageWatch, truncatePageWatchResult } from './pagewatch.js';
+import { validateArabicTextInput, arabicText, truncateArabicTextResult } from './arabictext.js';
 
 const NEW_OPS = {
   model_route: { validate: validateModelRouteInput, run: modelRoute, truncate: truncateModelRouteResult, previewKey: 'model_route' },
@@ -54,6 +58,10 @@ const NEW_OPS = {
   places_search: { validate: validatePlacesInput, run: placesSearch, truncate: truncatePlacesResult, previewKey: 'places_search' },
   site_qa: { validate: validateSiteQaInput, run: siteQa, truncate: truncateSiteQaResult, previewKey: 'site_qa' },
   card_image: { validate: validateCardImageInput, run: cardImage, truncate: truncateCardImageResult, previewKey: 'card_image' },
+  link_safety: { validate: validateLinkSafetyInput, run: linkSafety, truncate: truncateLinkSafetyResult, previewKey: 'link_safety' },
+  doc_extract: { validate: validateDocExtractInput, run: docExtract, truncate: truncateDocExtractResult, previewKey: 'doc_extract' },
+  page_watch: { validate: validatePageWatchInput, run: pageWatch, truncate: truncatePageWatchResult, previewKey: 'page_watch' },
+  arabic_text: { validate: validateArabicTextInput, run: arabicText, truncate: truncateArabicTextResult, previewKey: 'arabic_text' },
 };
 
 function json(data, status = 200, headers = {}) {
@@ -98,7 +106,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}}, {"model_route":{"task":"extraction"}}, {"vertical_search":{"query":"...","source":"sec"}}, {"feed_reader":{"feed_url":"https://..."}}, {"places_search":{"category":"restaurant","area":"Riyadh"}}, {"site_qa":{"domain":"acme.com"}}, or {"card_image":{"title":"..."}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}}, {"model_route":{"task":"extraction"}}, {"vertical_search":{"query":"...","source":"sec"}}, {"feed_reader":{"feed_url":"https://..."}}, {"places_search":{"category":"restaurant","area":"Riyadh"}}, {"site_qa":{"domain":"acme.com"}}, {"card_image":{"title":"..."}}, {"link_safety":{"url":"https://..."}}, {"doc_extract":{"text":"INVOICE ..."}}, {"page_watch":{"url":"https://..."}}, or {"arabic_text":{"text":"..."}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -265,6 +273,10 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'places_search') return { operation: operation.id, category: result.category, result_count: result.result_count ?? 0 };
   if (operation.id === 'site_qa') return { operation: operation.id, score: result.score, grade: result.grade, broken_links: result.link_sample?.broken_count ?? 0 };
   if (operation.id === 'card_image') return { operation: operation.id, template: result.template, format: result.format };
+  if (operation.id === 'link_safety') return { operation: operation.id, verdict: result.verdict, risk_score: result.risk_score };
+  if (operation.id === 'doc_extract') return { operation: operation.id, kind: result.kind, line_items: result.line_items?.length ?? 0, warnings: result.warnings?.length ?? 0 };
+  if (operation.id === 'page_watch') return { operation: operation.id, changed: result.changed, price_count: result.prices?.length ?? 0 };
+  if (operation.id === 'arabic_text') return { operation: operation.id, category: result.category?.label ?? null, sentiment: result.sentiment?.label ?? null };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 

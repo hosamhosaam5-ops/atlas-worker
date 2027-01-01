@@ -96,6 +96,6 @@ export function truncatePlacesResult(result) {
     ok: true, category: result.category, area: result.area,
     result_count: result.result_count, places: result.places.slice(0, 5),
     attribution: result.attribution,
-    note: 'Free preview: first 5 places. The paid places_search operation (0.003 USDC/query) returns up to 50 with address/hours/website where mapped.',
+    note: 'Free preview: first 5 places. The paid places_search operation (0.0015 USDC/query) returns up to 50 with address/hours/website where mapped.',
   };
 }
