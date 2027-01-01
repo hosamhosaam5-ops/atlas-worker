@@ -100,6 +100,8 @@ import { SIGN_SARNAI_HTML } from './core/sign-sarnai-page.js';
 import { X402_MANIFEST_PATH, x402ManifestDocument } from './core/x402-manifest.js';
 // @ts-ignore
 import { corsPreflight, withPublicCors } from './core/cors.js';
+// @ts-ignore
+import { handleCanaryPath } from './core/canary-paths.js';
 
 interface Env {
   DB: D1Database;
@@ -326,6 +328,11 @@ const mcpOAuth = new OAuthProvider({
 async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
     const pathname = new URL(request.url).pathname;
+    // Canary tripwires first (2027-01-01): scanner probe paths that are
+    // never real routes get the same generic 404 as any unknown path,
+    // with one bounded log line. Real routes are untouched.
+    const canary = handleCanaryPath(request, pathname);
+    if (canary) return canary;
     // Initialize additive autonomy tables only for write/stateful routes.
     // Public read/discovery/health routes skip DDL entirely (cycle 45):
     // migrations own production schema and their handlers fail honestly
