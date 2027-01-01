@@ -110,3 +110,5 @@ CEO four-to-twenty deploy 2027-01-02: deploy merged main (PR #379 link_safety 0.
 CEO doc_extract fix deploy 2027-01-02: deploy merged main (PR #381 hash invoice numbers + currency-symbol line items) after CI; verify /health git_sha equals GITHUB_SHA and free doc_extract preview extracts invoice number + line item. No migration, no price/wallet change.
 
 CEO thirty-tools deploy 2027-01-02: deploy merged main (PR #383 currency_convert, phone_validate, page_extract, domain_availability; 20 products / 30 MCP tools / 27 x402 resources) after CI; verify /health git_sha equals GITHUB_SHA, 402 amounts 1500/800/2000/2000 to payout wallet, free previews real inputs, MCP tools/list 30, manifest 27, /offer 30 tools. No migration, no wallet change.
+
+CEO domain RDAP fix deploy 2027-01-02: deploy merged main (PR #385 authoritative RDAP bases) after CI; verify /health git_sha and free domain_availability preview returns available alternatives for a test brand. No migration, no price/wallet change.
