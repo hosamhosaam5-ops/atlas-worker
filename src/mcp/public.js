@@ -40,6 +40,10 @@ import { validateFeedInput, feedReader, truncateFeedResult } from '../verify/fee
 import { validatePlacesInput, placesSearch, truncatePlacesResult } from '../verify/places.js';
 import { validateSiteQaInput, siteQa, truncateSiteQaResult } from '../verify/siteqa.js';
 import { validateCardImageInput, cardImage, truncateCardImageResult } from '../verify/cardimage.js';
+import { validateLinkSafetyInput, linkSafety, truncateLinkSafetyResult } from '../verify/linksafety.js';
+import { validateDocExtractInput, docExtract, truncateDocExtractResult } from '../verify/docextract.js';
+import { validatePageWatchInput, pageWatch, truncatePageWatchResult } from '../verify/pagewatch.js';
+import { validateArabicTextInput, arabicText, truncateArabicTextResult } from '../verify/arabictext.js';
 
 const NEW_PREVIEWS = {
   model_route: { validate: validateModelRouteInput, run: modelRoute, truncate: truncateModelRouteResult },
@@ -48,6 +52,10 @@ const NEW_PREVIEWS = {
   places_search: { validate: validatePlacesInput, run: placesSearch, truncate: truncatePlacesResult },
   site_qa: { validate: validateSiteQaInput, run: siteQa, truncate: truncateSiteQaResult },
   card_image: { validate: validateCardImageInput, run: cardImage, truncate: truncateCardImageResult },
+  link_safety: { validate: validateLinkSafetyInput, run: linkSafety, truncate: truncateLinkSafetyResult },
+  doc_extract: { validate: validateDocExtractInput, run: docExtract, truncate: truncateDocExtractResult },
+  page_watch: { validate: validatePageWatchInput, run: pageWatch, truncate: truncatePageWatchResult },
+  arabic_text: { validate: validateArabicTextInput, run: arabicText, truncate: truncateArabicTextResult },
 };
 
 export const PUBLIC_MCP_PATH = '/mcp/public';
@@ -95,7 +103,7 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
   {
     name: 'atlas_verify_preview',
     title: 'Free email/domain verification preview',
-    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), or 1 Base token/wallet safety check (SAFE/CAUTION/AVOID verdict, score, top reasons; heuristic only, not financial advice), 1 model-route recommendation (routing intelligence, not inference), 1 vertical search (SEC/Common Crawl public indexes, not general web search), 1 public RSS/Atom feed read (no platform scraping), 1 OpenStreetMap places search, 1 fetch-based site QA audit (not a cloud browser), or 1 programmatic card image SVG (not AI generation), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
+    description: 'Free ATLAS Verify preview: up to 10 emails, 1 domain, up to 10 leads (verdict/segment/score, no company enrichment), 1 company hiring signal (open-role count/departments/velocity from public Greenhouse/Lever/Ashby boards), 1 domain trust score (SPF/DMARC/DKIM/MX/TLS grade + top fixes), 1 public page Markdown extract (first 2000 chars + metadata, robots-aware), 1 site tech-stack detection (first 5 detections: Shopify/WordPress/Stripe/analytics/frameworks), 1 verified company profile (identity fields from SEC EDGAR/GLEIF), or 1 agent-readiness audit (llms.txt/AI crawlers/MCP/x402/OpenAPI/A2A discovery score, top 3 fix titles), or 1 Base token/wallet safety check (SAFE/CAUTION/AVOID verdict, score, top reasons; heuristic only, not financial advice), 1 model-route recommendation (routing intelligence, not inference), 1 vertical search (SEC/Common Crawl public indexes, not general web search), 1 public RSS/Atom feed read (no platform scraping), 1 OpenStreetMap places search, 1 fetch-based site QA audit (not a cloud browser), 1 programmatic card image SVG (not AI generation), 1 link-safety screen (heuristic, not a malware scan), 1 document-to-JSON extraction (deterministic, no OCR), 1 page/price change check (caller-held baseline), or 1 Arabic summary/classification (extractive, rule-based), truncated evidence, nothing stored. No SMTP probe; catch-all unknown; accept means low observed risk, not guaranteed delivery.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -115,6 +123,10 @@ export const PUBLIC_MCP_TOOLS = Object.freeze([
         places_search: { type: 'object', additionalProperties: false, required: ['category'], properties: { category: { type: 'string' }, area: { type: 'string', maxLength: 120 }, lat: { type: 'number' }, lon: { type: 'number' }, radius_m: { type: 'number' }, limit: { type: 'integer' } }, description: 'Free places preview: first 5 OpenStreetMap places.' },
         site_qa: { type: 'object', additionalProperties: false, properties: { url: { type: 'string', maxLength: 2048 }, domain: { type: 'string', maxLength: 253 } }, description: 'Free site-QA preview: score + check statuses. Fetch-based, not a cloud browser.' },
         card_image: { type: 'object', additionalProperties: false, required: ['title'], properties: { template: { type: 'string', enum: ['og', 'chart', 'quote'] }, title: { type: 'string', maxLength: 120 }, subtitle: { type: 'string', maxLength: 160 }, brand: { type: 'string', maxLength: 160 }, background: { type: 'string' }, foreground: { type: 'string' }, accent: { type: 'string' }, data: { type: 'array', description: 'Chart data points (chart template only).', items: { type: 'object', description: 'One chart data point.', properties: { label: { type: 'string', description: 'Bar label.' }, value: { type: 'number', description: 'Bar value.' } } } } }, description: 'Free card-image preview: 600x315 programmatic SVG. Not AI generation.' },
+        link_safety: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string', maxLength: 2048 } }, description: 'Free link-safety preview: verdict + risk score + top flags. Heuristic, not a malware scan.' },
+        doc_extract: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', maxLength: 20000 }, url: { type: 'string', maxLength: 2048 }, kind: { type: 'string', enum: ['invoice', 'receipt', 'statement', 'contract', 'auto'] } }, description: 'Free doc-extract preview: kind + total + line-item count. Deterministic, no OCR. Send text or url.' },
+        page_watch: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string', maxLength: 2048 }, previous_hash: { type: 'string', maxLength: 64 }, previous_text: { type: 'string', maxLength: 20000 }, keyword: { type: 'string', maxLength: 120 } }, description: 'Free page-watch preview: hash + first prices + changed flag. Caller-held baseline.' },
+        arabic_text: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', maxLength: 20000 }, max_sentences: { type: 'integer' } }, description: 'Free Arabic-text preview: first summary sentence + category + sentiment. Extractive, rule-based.' },
         leads: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['email'], additionalProperties: false, description: 'One lead: email required, name and company_name optional.', properties: { email: { type: 'string', maxLength: 254, description: 'Lead email address.' }, name: { type: 'string', maxLength: 200, description: 'Optional lead name.' }, company_name: { type: 'string', maxLength: 200, description: 'Optional company name.' } } }, description: 'Up to 10 leads for a free qualification preview (verdict/segment/score only; the paid qualify_leads operation adds company enrichment and the ready-to-import CSV). Provide exactly one of emails, domain, or leads.' },
       },
     },
