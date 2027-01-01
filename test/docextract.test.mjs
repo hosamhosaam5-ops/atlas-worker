@@ -115,3 +115,14 @@ test('url: html stripped via htmlToMarkdown; fetch failure never charged', async
   assert.equal(bad.ok, false);
   assert.equal(bad.charged, false);
 });
+
+test('doc_extract: hash invoice number and currency-symbol line items', async () => {
+  const r = await docExtract(null, validateDocExtractInput({
+    text: 'INVOICE #1042\nAcme Corp\nWidget 2 x $5.00 = $10.00\nVAT 15% $1.50\nTotal due $11.50', kind: 'invoice',
+  }).input);
+  assert.equal(r.ok, true);
+  assert.equal(r.fields.invoice_number.value, '1042');
+  assert.equal(r.line_items.length, 1);
+  assert.equal(r.line_items[0].quantity, 2);
+  assert.equal(r.line_items[0].amount, 10);
+});

@@ -59,7 +59,7 @@ function parseAmount(tok) {
   if (tok == null) return null;
   let t = String(tok).trim();
   const neg = /^\(.*\)$/.test(t);
-  t = t.replace(/[(),]/g, '');
+  t = t.replace(/[$€£(),\s]/g, '');
   const n = Number(t);
   return Number.isFinite(n) ? (neg ? -Math.abs(n) : n) : null;
 }
@@ -157,7 +157,7 @@ const pickAmount = (hits) => hits.length
 const RE = {
   vendor: /^(?:vendor|seller|supplier|from|company|الشركة|المورّ?د|البائع|من)\s*[:：-]\s*(.+)$/i,
   docNo: [
-    /(?:invoice|statement|receipt|document|bill)\s*(?:no\.?|number|#|num\.?)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/i,
+    /(?:invoice|statement|receipt|document|bill)\s*(?:no\.?|number|#|num\.?)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/i,
     /(?:رقم\s*(?:الفاتورة|الكشف|الإيصال|الايصال|المستند)|الفاتورة\s*رقم)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/,
     /(?:invoice|فاتورة)\s*[:#]\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/i,
     /^\s*رقم\s*[:#]\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/,
@@ -205,7 +205,7 @@ function extract(text, requestedKind) {
   outer: for (let p = 0; p < RE.docNo.length; p++) {
     for (const line of lines) {
       const m = line.match(RE.docNo[p]);
-      if (m && !/^\d{4}$/.test(m[1])) { invoiceNumber = field(m[1], p < 2 ? 0.92 : 0.7, line); break outer; }
+      if (m) { invoiceNumber = field(m[1], p < 2 ? 0.92 : 0.7, line); break outer; }
     }
   }
 
@@ -288,7 +288,7 @@ function extract(text, requestedKind) {
   // Line items: "desc qty x/@ unit = amount", "desc qty unit amount",
   // "desc qty x unit amount". Labelled summary lines are excluded.
   const summaryRe = /sub[\s-]?total|grand\s*total|amount\s*due|balance\s*due|discount|\bvat\b|\btax\b|iban|آيبان|ايبان|phone|tel|mobile|هاتف|جوال|@|المجموع|الإجمالي|الاجمالي|الضريبة|القيمة\s*المضافة|الخصم|المستحق|invoice|فاتورة|description|الوصف|qty|quantity|الكمية/i;
-  const num = String.raw`\(?-?\d+(?:,\d{3})*(?:\.\d+)?\)?`;
+  const num = String.raw`(?:\$|€|£)?\s*\(?-?\d+(?:,\d{3})*(?:\.\d+)?\)?`;
   const itemRes = [
     new RegExp(`^(.+?)\\s+(${num})\\s*(?:x|×|\\*|@)\\s*(${num})\\s*(?:=|:)?\\s*(${num})\\s*(?:USD|USDC|SAR|EUR|GBP|ر\\.?\\s?س|ريال|\\$|€|£)?$`, 'i'),
     new RegExp(`^(.+?)\\s+(${num})\\s+(${num})\\s+(${num})\\s*(?:USD|USDC|SAR|EUR|GBP|ر\\.?\\s?س|ريال|\\$|€|£)?$`, 'i'),
