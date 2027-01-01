@@ -50,6 +50,10 @@ import { validateLinkSafetyInput, linkSafety, truncateLinkSafetyResult } from '.
 import { validateDocExtractInput, docExtract, truncateDocExtractResult } from './docextract.js';
 import { validatePageWatchInput, pageWatch, truncatePageWatchResult } from './pagewatch.js';
 import { validateArabicTextInput, arabicText, truncateArabicTextResult } from './arabictext.js';
+import { validateCurrencyInput, currencyConvert, truncateCurrencyResult } from './currency.js';
+import { validatePhoneInput, phoneValidate, truncatePhoneResult } from './phone.js';
+import { validatePageExtractInput, pageExtract, truncatePageExtractResult } from './pageextract.js';
+import { validateDomainAvailInput, domainAvail, truncateDomainAvailResult } from './domainavail.js';
 
 const NEW_OPS = {
   model_route: { validate: validateModelRouteInput, run: modelRoute, truncate: truncateModelRouteResult, previewKey: 'model_route' },
@@ -62,6 +66,10 @@ const NEW_OPS = {
   doc_extract: { validate: validateDocExtractInput, run: docExtract, truncate: truncateDocExtractResult, previewKey: 'doc_extract' },
   page_watch: { validate: validatePageWatchInput, run: pageWatch, truncate: truncatePageWatchResult, previewKey: 'page_watch' },
   arabic_text: { validate: validateArabicTextInput, run: arabicText, truncate: truncateArabicTextResult, previewKey: 'arabic_text' },
+  currency_convert: { validate: validateCurrencyInput, run: currencyConvert, truncate: truncateCurrencyResult, previewKey: 'currency_convert' },
+  phone_validate: { validate: validatePhoneInput, run: phoneValidate, truncate: truncatePhoneResult, previewKey: 'phone_validate' },
+  page_extract: { validate: validatePageExtractInput, run: pageExtract, truncate: truncatePageExtractResult, previewKey: 'page_extract' },
+  domain_availability: { validate: validateDomainAvailInput, run: domainAvail, truncate: truncateDomainAvailResult, previewKey: 'domain_availability' },
 };
 
 function json(data, status = 200, headers = {}) {
@@ -106,7 +114,7 @@ export async function handleVerifyPreview(request, { fetchFn = fetch, origin = '
   if (request.method !== 'POST') {
     return json({
       ok: false, error: 'METHOD_NOT_ALLOWED',
-      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}}, {"model_route":{"task":"extraction"}}, {"vertical_search":{"query":"...","source":"sec"}}, {"feed_reader":{"feed_url":"https://..."}}, {"places_search":{"category":"restaurant","area":"Riyadh"}}, {"site_qa":{"domain":"acme.com"}}, {"card_image":{"title":"..."}}, {"link_safety":{"url":"https://..."}}, {"doc_extract":{"text":"INVOICE ..."}}, {"page_watch":{"url":"https://..."}}, or {"arabic_text":{"text":"..."}} to /v1/preview. Free, truncated evidence, nothing stored.',
+      message: 'POST JSON {"emails":["a@b.com", ...up to 10]}, {"domain":"acme.com"}, {"leads":[{"email":"a@b.com"}, ...up to 10]}, {"hiring":{"company":"stripe"}}, {"trust":{"domain":"acme.com"}}, or {"extract":{"url":"https://example.org/article"}}, or {"tech_stack":{"domain":"acme.com"}}, or {"company_profile":{"ticker":"AAPL"}}, or {"agent_readiness":{"domain":"acme.com"}}, or {"token_safety":{"token_address":"0x..."}}, {"model_route":{"task":"extraction"}}, {"vertical_search":{"query":"...","source":"sec"}}, {"feed_reader":{"feed_url":"https://..."}}, {"places_search":{"category":"restaurant","area":"Riyadh"}}, {"site_qa":{"domain":"acme.com"}}, {"card_image":{"title":"..."}}, {"link_safety":{"url":"https://..."}}, {"doc_extract":{"text":"INVOICE ..."}}, {"page_watch":{"url":"https://..."}}, {"arabic_text":{"text":"..."}}, {"currency_convert":{"from":"USD","to":"SAR","amount":100}}, {"phone_validate":{"phone":"+9665..."}}, {"page_extract":{"url":"https://..."}}, or {"domain_availability":{"name":"mybrand"}} to /v1/preview. Free, truncated evidence, nothing stored.',
     }, 405, { Allow: 'POST' });
   }
   if (!skipRateLimit) {
@@ -277,6 +285,10 @@ function ledgerSummary(operation, result) {
   if (operation.id === 'doc_extract') return { operation: operation.id, kind: result.kind, line_items: result.line_items?.length ?? 0, warnings: result.warnings?.length ?? 0 };
   if (operation.id === 'page_watch') return { operation: operation.id, changed: result.changed, price_count: result.prices?.length ?? 0 };
   if (operation.id === 'arabic_text') return { operation: operation.id, category: result.category?.label ?? null, sentiment: result.sentiment?.label ?? null };
+  if (operation.id === 'currency_convert') return { operation: operation.id, mode: result.mode ?? null };
+  if (operation.id === 'phone_validate') return { operation: operation.id, count: result.count ?? 0, valid_count: result.valid_count ?? 0 };
+  if (operation.id === 'page_extract') return { operation: operation.id, products: result.products?.length ?? 0, prices: result.prices?.length ?? 0 };
+  if (operation.id === 'domain_availability') return { operation: operation.id, available: result.available?.length ?? 0, taken: result.taken?.length ?? 0 };
   return { operation: operation.id, mail_readiness: result.mail_readiness, homepage_fetched: result.homepage?.fetched === true, wikidata_matched: result.wikidata != null };
 }
 

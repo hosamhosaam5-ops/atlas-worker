@@ -21,7 +21,7 @@ test('well-known x402 manifest validates for Agent Bazaar shape', () => {
   const doc = productionManifest();
   assert.equal(X402_MANIFEST_PATH, '/.well-known/x402.json');
   assert.equal(doc.x402Version, 2);
-  assert.equal(doc.resources.length, 23);
+  assert.equal(doc.resources.length, 27);
   for (const resource of doc.resources) {
     assert.match(resource.url, /^https:\/\/atlas-worker\.hosamhosaam5\.workers\.dev\//);
     assert.ok(resource.description.length > 0);
