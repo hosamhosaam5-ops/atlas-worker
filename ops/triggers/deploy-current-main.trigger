@@ -106,3 +106,5 @@ CEO places Nominatim fix deploy 2027-01-01: deploy merged main (PR #375 places_s
 Founder-approved canary paths deploy 2027-01-01: deploy merged main (PR #377 scanner tripwire paths /.env /.git/config /wp-admin etc. generic 404 + bounded log, no fake data) after CI; verify /health git_sha equals GITHUB_SHA and GET /.env returns generic 404. No pricing/payment/wallet/product/data change.
 
 CEO four-to-twenty deploy 2027-01-02: deploy merged main (PR #379 link_safety 0.002, doc_extract 0.002, page_watch 0.0015, arabic_text 0.002 USDC, honest limits, free previews, MCP 26 tools, x402 23 resources; places_search repriced 0.003->0.0015; offer stale 9 tools -> 26) after CI; verify /health git_sha equals GITHUB_SHA, each new GET route returns 402 exact amount payTo E8fb, free previews work. No migration, no wallet change, inputs not stored.
+
+CEO doc_extract fix deploy 2027-01-02: deploy merged main (PR #381 hash invoice numbers + currency-symbol line items) after CI; verify /health git_sha equals GITHUB_SHA and free doc_extract preview extracts invoice number + line item. No migration, no price/wallet change.
