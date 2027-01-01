@@ -197,13 +197,17 @@ test('catalog: operation prices map to exact x402 base units', () => {
     ['doc_extract', '/v1/doc/extract', 0.002],
     ['page_watch', '/v1/page/watch', 0.0015],
     ['arabic_text', '/v1/arabic/text', 0.002],
+    ['currency_convert', '/v1/currency/convert', 0.0015],
+    ['phone_validate', '/v1/phone/validate', 0.0008],
+    ['page_extract', '/v1/page/extract', 0.002],
+    ['domain_availability', '/v1/domain/availability', 0.002],
   ]);
   const amounts = Object.fromEntries(VERIFY_OPERATIONS.map((op) => [
     op.id, verifyRequirements(ORIGIN, op, WALLET).accepts[0].amount,
   ]));
   assert.deepEqual(amounts, {
     verify_email: '2000', verify_emails_batch: '40000',
-    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000', extract_markdown: '1500', tech_stack: '1200', company_profile: '4000', agent_readiness: '3000', token_safety: '8000', model_route: '2000', vertical_search: '5000', feed_reader: '2000', places_search: '1500', site_qa: '4000', card_image: '2000', link_safety: '2000', doc_extract: '2000', page_watch: '1500', arabic_text: '2000',
+    verify_domain: '2000', enrich_company: '8000', qualify_leads: '990000', hiring_signals: '4000', domain_trust_audit: '4000', extract_markdown: '1500', tech_stack: '1200', company_profile: '4000', agent_readiness: '3000', token_safety: '8000', model_route: '2000', vertical_search: '5000', feed_reader: '2000', places_search: '1500', site_qa: '4000', card_image: '2000', link_safety: '2000', doc_extract: '2000', page_watch: '1500', arabic_text: '2000', currency_convert: '1500', phone_validate: '800', page_extract: '2000', domain_availability: '2000',
   });
   for (const op of VERIFY_OPERATIONS) {
     const info = verifyPaymentInfo(ORIGIN, op, WALLET);
@@ -581,7 +585,7 @@ test('discovery: catalog/commerce/agent-card/llms carry verify only when active'
   assert.equal(verifyProduct.pricing_mode, 'FIXED_PER_OPERATION');
   assert.deepEqual(verifyProduct.operations.map((op) => [op.id, op.price_usdc]), [
     ['verify_email', 0.002], ['verify_emails_batch', 0.04],
-    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004], ['extract_markdown', 0.0015], ['tech_stack', 0.0012], ['company_profile', 0.004], ['agent_readiness', 0.003], ['token_safety', 0.008], ['model_route', 0.002], ['vertical_search', 0.005], ['feed_reader', 0.002], ['places_search', 0.0015], ['site_qa', 0.004], ['card_image', 0.002], ['link_safety', 0.002], ['doc_extract', 0.002], ['page_watch', 0.0015], ['arabic_text', 0.002],
+    ['verify_domain', 0.002], ['enrich_company', 0.008], ['qualify_leads', 0.99], ['hiring_signals', 0.004], ['domain_trust_audit', 0.004], ['extract_markdown', 0.0015], ['tech_stack', 0.0012], ['company_profile', 0.004], ['agent_readiness', 0.003], ['token_safety', 0.008], ['model_route', 0.002], ['vertical_search', 0.005], ['feed_reader', 0.002], ['places_search', 0.0015], ['site_qa', 0.004], ['card_image', 0.002], ['link_safety', 0.002], ['doc_extract', 0.002], ['page_watch', 0.0015], ['arabic_text', 0.002], ['currency_convert', 0.0015], ['phone_validate', 0.0008], ['page_extract', 0.002], ['domain_availability', 0.002],
   ]);
   assert.equal(catalog.verify.offer_status, 'ACTIVE');
   assert.equal(catalog.discovery.verify_operations.verify_email, ORIGIN + '/v1/verify/email');

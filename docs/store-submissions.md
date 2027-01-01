@@ -302,3 +302,36 @@ before settlement never charged. Registered walletless on SarnAI +
   for Arabic text. Rule-based, NOT LLM generation/translation.
 
 <!-- ci retrigger 2027-01-02 -->
+
+## Four tools to thirty MCP tools (2027-01-02, founder order)
+
+20 products / 30 MCP tools / 27 x402 resources. Each tool: free preview
+via POST /v1/preview {<id>:{...}} or atlas_verify_preview, paid x402 on
+Base, failed reads run before settlement and are never charged, inputs
+not stored. Registered walletless on SarnAI + 402index (IDs in ceo-log
+cycle 140).
+
+- currency_convert, POST /v1/currency/convert, 0.0015 USDC (competitors
+  0.01: Agent Exchange fx_convert/fx_rates, PayAPI currency-to-usd,
+  RallyLive per-pair rates). Convert {from,to,amount} or rates table
+  {base,symbols} incl SAR/AED/KWD from free daily reference sources
+  (open.er-api.com, ECB via frankfurter.dev fallback), as-of + source
+  named. Daily reference rates, not live trading quotes.
+- phone_validate, POST /v1/phone/validate, 0.0008 USDC for up to 20
+  numbers (competitors: Radar phone validator 0.001/call, klymax402
+  0.008 single / 0.035 batch-50). Valid/E.164/formats/country/line
+  type/original carrier prefix where public numbering data supports it
+  (SA/AE/EG/JO...). No HLR/reachability, no owner data, carrier does
+  not reflect porting. Numbers masked, never stored.
+- page_extract, POST /v1/page/extract, 0.002 USDC (competitors: Webin
+  structured extract 0.005, WebExtract extract 0.005, serp-base schema
+  extract 0.007 model layer). Products/prices (incl SAR)/publicly
+  published contacts/OpenGraph/JSON-LD/headings from one public page.
+  Deterministic server-rendered HTML only: no JS rendering, no
+  login/paywall bypass, robots.txt respected.
+- domain_availability, POST /v1/domain/availability, 0.002 USDC for up
+  to 12 RDAP checks (competitors: median listed 0.0095, startup domain
+  check with alternatives 0.0075, clawfetch bulk 0.003, cheapest single
+  0.001). Domain/name/domains modes with TLD + get/try/hq/app
+  alternatives, expiry/registrar where registered. Likely-available is
+  not a registration guarantee; ATLAS is not a registrar.
