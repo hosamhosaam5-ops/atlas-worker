@@ -264,7 +264,7 @@ registration on 402index/SarnAI needs the founder claim/signing step.
   vertical indexes only, NOT general web search.
 - `feed_reader` POST /v1/feed/read 0.002 USDC: structured items from
   one caller-supplied public RSS/Atom feed. NOT platform scraping.
-- `places_search` POST /v1/places/search 0.003 USDC: local places by
+- `places_search` POST /v1/places/search 0.0015 USDC (repriced 2027-01-02 from 0.003, below x402-places/PlacesData 0.002): local places by
   category + area from public OpenStreetMap (Nominatim),
   ODbL attribution, coverage as mapped.
 - `site_qa` POST /v1/site/qa 0.004 USDC: fetch-based page QA score
@@ -273,3 +273,30 @@ registration on 402index/SarnAI needs the founder claim/signing step.
 - `card_image` POST /v1/image/card 0.002 USDC: deterministic
   1200x630 SVG OG/quote/bar-chart template + data URI. NOT AI
   image/video/voice generation; no stock imagery.
+
+## Four products to twenty (added 2027-01-02, founder order «ابني الاربع منتجات دفعة وحدة»)
+
+All: x402 Base, free preview via POST /v1/preview or
+atlas_verify_preview, MCP payment-instruction tool, failed reads
+before settlement never charged. Registered walletless on SarnAI +
+402index (correct-first-time payloads, as the 13 on 2027-01-01).
+
+- `link_safety` POST /v1/link/safety 0.002 USDC (competitors:
+  scam-check 0.002, url_check 0.003, SafeFetch 0.005, URL Threat
+  0.01): safe/caution/avoid + risk score, phishing heuristics,
+  redirect trace, RDAP domain age, download type. Heuristic only,
+  NOT a malware scan or blocklist guarantee.
+- `doc_extract` POST /v1/doc/extract 0.002 USDC (competitors: LLM
+  docsmith ~0.001, deterministic invoice parser 0.004): invoice/
+  receipt/statement text (EN+AR labels) or public URL to structured
+  JSON with confidence, line items, totals check, IBAN mod-97.
+  Deterministic text parsing, NO OCR, no LLM.
+- `page_watch` POST /v1/page/watch 0.0015 USDC (competitors:
+  page-change hash 0.002, website_change_monitoring 0.005):
+  content hash, extracted prices, changed flag + line diff vs
+  caller-held baseline. No server watch list, no push/webhook,
+  no JS rendering.
+- `arabic_text` POST /v1/arabic/text 0.002 USDC (competitors:
+  extractive summarizer 0.003, Arabic utils 0.002-0.005 each):
+  verbatim extractive summary + keywords + category + sentiment
+  for Arabic text. Rule-based, NOT LLM generation/translation.
