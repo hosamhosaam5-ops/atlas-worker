@@ -300,3 +300,5 @@ before settlement never charged. Registered walletless on SarnAI +
   extractive summarizer 0.003, Arabic utils 0.002-0.005 each):
   verbatim extractive summary + keywords + category + sentiment
   for Arabic text. Rule-based, NOT LLM generation/translation.
+
+<!-- ci retrigger 2027-01-02 -->
