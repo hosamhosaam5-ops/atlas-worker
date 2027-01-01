@@ -59,7 +59,7 @@ test('404 -> likely_available, with RDAP request shape', async () => {
   assert.deepEqual(result.query, {
     mode: 'domain',
     domain: 'example.com',
-    tlds: ['com', 'net', 'org', 'io', 'ai', 'co'],
+    tlds: ['com', 'net', 'org', 'ai', 'dev', 'app'],
   });
   assert.ok(result.available.includes('example.com'));
   assert.deepEqual(result.taken, []);
@@ -68,15 +68,15 @@ test('404 -> likely_available, with RDAP request shape', async () => {
   // because the domain itself is available.
   assert.deepEqual(
     result.checked.map((entry) => entry.domain),
-    ['example.com', 'example.net', 'example.org', 'example.io', 'example.ai', 'example.co'],
+    ['example.com', 'example.net', 'example.org', 'example.ai', 'example.dev', 'example.app'],
   );
   assert.ok(result.checked.every((entry) => entry.status === 'likely_available'));
   assert.ok(!result.alternatives.includes('example.com'));
-  assert.ok(result.alternatives.includes('example.io'));
+  assert.ok(result.alternatives.includes('example.dev'));
   assert.match(result.limits, /not a registration guarantee/);
   assert.match(result.limits, /ATLAS is not a registrar/);
 
-  assert.equal(fetchFn.calls[0].url, 'https://rdap.org/domain/example.com');
+  assert.equal(fetchFn.calls[0].url, 'https://rdap.verisign.com/com/v1/domain/example.com');
   assert.equal(
     fetchFn.calls[0].options.headers.accept,
     'application/rdap+json, application/json',
@@ -141,14 +141,14 @@ test('name mode generates tld candidates + variants, capped at 12 checks', async
   assert.deepEqual(result.alternatives, result.available);
 });
 
-test('name mode defaults to com/net/org/io/ai/co plus variants', async () => {
+test('name mode defaults to com/net/org/ai/dev/app plus variants', async () => {
   const fetchFn = mockFetch(notFound);
   const result = await domainAvail(fetchFn, { name: 'MyBrand' });
   assert.deepEqual(
     result.checked.map((entry) => entry.domain),
     [
-      'mybrand.com', 'mybrand.net', 'mybrand.org', 'mybrand.io',
-      'mybrand.ai', 'mybrand.co',
+      'mybrand.com', 'mybrand.net', 'mybrand.org', 'mybrand.ai',
+      'mybrand.dev', 'mybrand.app',
       'getmybrand.com', 'trymybrand.com', 'mybrandhq.com', 'mybrandapp.com',
     ],
   );

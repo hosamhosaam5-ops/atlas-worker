@@ -567,7 +567,7 @@ export const VERIFY_OPERATIONS = Object.freeze([
     price_usdc: 0.002,
     price_source: 'X402_DOMAIN_AVAILABILITY',
     paid: true,
-    summary: 'Check domain availability over live RDAP: one domain, up to 10 domains, or one brand name expanded across TLDs (com/net/org/io/ai/co and more) plus get/try/hq/app variants, up to 12 registry checks in one call, returning registered/likely-available/unknown per name with expiry and registrar where registered, and the available alternatives list. No RDAP record means likely available: the name may still be reserved, premium-priced or registry-restricted, and ATLAS is not a registrar. If every registry read fails the call runs before settlement and is never charged. Inputs are not stored',
+    summary: 'Check domain availability over live RDAP: one domain, up to 10 domains, or one brand name expanded across TLDs (com/net/org/ai/dev/app and more, authoritative registry RDAP) plus get/try/hq/app variants, up to 12 registry checks in one call, returning registered/likely-available/unknown per name with expiry and registrar where registered, and the available alternatives list. No RDAP record means likely available: the name may still be reserved, premium-priced or registry-restricted, and ATLAS is not a registrar. If every registry read fails the call runs before settlement and is never charged. Inputs are not stored',
     request_example: { name: 'mybrand' },
     input_schema: {
       type: 'object', additionalProperties: false,

@@ -23,7 +23,7 @@ export const ALLOWED_TLDS = [
   'com', 'net', 'org', 'io', 'ai', 'co', 'dev', 'app',
   'xyz', 'me', 'store', 'online', 'tech', 'sa', 'ae', 'eg',
 ];
-export const DEFAULT_TLDS = ['com', 'net', 'org', 'io', 'ai', 'co'];
+export const DEFAULT_TLDS = ['com', 'net', 'org', 'ai', 'dev', 'app'];
 export const MAX_CHECKS = 12;
 export const MAX_DOMAINS_INPUT = 10;
 export const MAX_TLDS_INPUT = 8;
@@ -35,8 +35,25 @@ export const DOMAIN_AVAIL_LIMITS =
   'premium-priced or restricted by registry. Availability is not a ' +
   'registration guarantee and ATLAS is not a registrar.';
 
-// TLDs whose RDAP service may not exist in the rdap.org bootstrap.
-const NO_RDAP_TLDS = new Set(['sa', 'ae', 'eg']);
+// TLDs with no RDAP service in the IANA bootstrap (checked 2027-01-02):
+// a 404 for these never proves availability.
+const NO_RDAP_TLDS = new Set(['sa', 'ae', 'eg', 'io', 'co', 'me']);
+
+// Authoritative RDAP bases from the IANA bootstrap (data.iana.org/rdap/
+// dns.json). rdap.org itself answers 403 to automated clients, so known
+// TLDs go straight to the registry; others fall back to rdap.org.
+const RDAP_BASES = {
+  com: 'https://rdap.verisign.com/com/v1/',
+  net: 'https://rdap.verisign.com/net/v1/',
+  org: 'https://rdap.publicinterestregistry.org/rdap/',
+  ai: 'https://rdap.identitydigital.services/rdap/',
+  dev: 'https://pubapi.registry.google/rdap/',
+  app: 'https://pubapi.registry.google/rdap/',
+  xyz: 'https://rdap.centralnic.com/xyz/',
+  store: 'https://rdap.radix.host/rdap/',
+  online: 'https://rdap.radix.host/rdap/',
+  tech: 'https://rdap.radix.host/rdap/',
+};
 
 // Second-level labels that form a registrable suffix under a ccTLD,
 // e.g. example.com.sa, example.co.uk.
@@ -338,11 +355,15 @@ async function parseRegistered(domain, response) {
 }
 
 async function checkDomain(fetchFn, domain) {
-  const url = `https://rdap.org/domain/${encodeURIComponent(domain)}`;
+  const tld = domain.split('.').pop();
+  const base = RDAP_BASES[tld];
+  const url = base
+    ? `${base}domain/${encodeURIComponent(domain)}`
+    : `https://rdap.org/domain/${encodeURIComponent(domain)}`;
   let response;
   try {
     response = await fetchWithTimeout(fetchFn, url, {
-      headers: { accept: 'application/rdap+json, application/json' },
+      headers: { accept: 'application/rdap+json, application/json', 'user-agent': 'ATLAS-Verify/1.0 (+https://atlas-worker.hosamhosaam5.workers.dev/llms.txt)' },
       redirect: 'follow',
     });
   } catch (err) {
@@ -362,7 +383,6 @@ async function checkDomain(fetchFn, domain) {
   if (status === 200) return parseRegistered(domain, response);
 
   if (status === 404) {
-    const tld = domain.split('.').pop();
     if (NO_RDAP_TLDS.has(tld)) {
       // A 404 served by rdap.org itself (no redirect to an authoritative
       // server) means the TLD may have no RDAP service — not that the
