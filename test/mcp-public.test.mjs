@@ -74,7 +74,7 @@ test('public MCP tools/list contains only the public free/instruction tools', as
   assert.deepEqual(names, [...PUBLIC_MCP_TOOL_NAMES]);
   assert.deepEqual(names, [
     'atlas_catalog', 'atlas_preview_qa', 'atlas_verify_preview', 'atlas_data_qa_x402',
-    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile', 'atlas_agent_readiness', 'atlas_token_safety', 'atlas_model_route', 'atlas_vertical_search', 'atlas_feed_reader', 'atlas_places_search', 'atlas_site_qa', 'atlas_card_image',
+    'atlas_verify_email', 'atlas_verify_emails_batch', 'atlas_verify_domain', 'atlas_enrich_company', 'atlas_qualify_leads', 'atlas_hiring_signals', 'atlas_domain_trust_audit', 'atlas_extract_markdown', 'atlas_tech_stack', 'atlas_company_profile', 'atlas_agent_readiness', 'atlas_token_safety', 'atlas_model_route', 'atlas_vertical_search', 'atlas_feed_reader', 'atlas_places_search', 'atlas_site_qa', 'atlas_card_image', 'atlas_link_safety', 'atlas_doc_extract', 'atlas_page_watch', 'atlas_arabic_text',
   ]);
   const founderNames = new Set(MCP_TOOLS.map((t) => t.name));
   for (const tool of body.result.tools) {
@@ -224,7 +224,7 @@ test('server.json matches the public endpoint for the Official MCP Registry', ()
     type: 'streamable-http',
     url: 'https://atlas-worker.hosamhosaam5.workers.dev' + PUBLIC_MCP_PATH,
   }]);
-  assert.equal(PUBLIC_MCP_TOOLS.length, 22);
+  assert.equal(PUBLIC_MCP_TOOLS.length, 26);
 });
 
 test('index routes /mcp/public publicly and keeps founder /mcp OAuth-gated', () => {
